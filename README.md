@@ -56,13 +56,10 @@ npm run tauri dev
 ### Verificação & Build
 
 ```bash
-# Verificar frontend (TypeScript + Vite)
-npm run build
+# Pipeline completo de qualidade (ESLint + Vitest + Vite Build + Clippy + Cargo Test)
+npm run check
 
-# Verificar backend (Rust)
-cd src-tauri && cargo check
-
-# Gerar bundle de produção
+# Gerar bundle de produção (.app / .dmg)
 npm run tauri build
 ```
 
@@ -71,4 +68,7 @@ npm run tauri build
 ## Documentação
 
 - [Arquitetura do Sistema](docs/ARCHITECTURE.md) — Detalhes da ponte IPC, ciclo de vida dos agentes, estratégia de `git worktree` e persistência.
-- [Roadmap do MVP](docs/ROADMAP_MVP.md) — Milestones planejados (UX & Presets, Git Worktree Isolation, Agent Intelligence, Cross-Repo Orchestration).
+- [Contrato IPC](docs/IPC_CONTRACT.md) — Catálogo tipado de todos os comandos `invoke` e eventos `emit`/`listen`.
+- [Padrões de Código](docs/CODE_STANDARDS.md) — Convenções para Rust, TypeScript, React e Zustand.
+- [Contribuindo](CONTRIBUTING.md) — Guia de SemVer, Conventional Commits e checklist pré-PR.
+- [Roadmap do MVP & Fase 2](docs/ROADMAP_MVP.md) — Milestones concluídas (`v0.2.0`) e evolução futura.

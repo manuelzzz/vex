@@ -60,3 +60,18 @@ Este documento define os milestones para levar o **Vex** da fundação funcional
   - **Broadcast de Prompt**: enviar um mesmo comando ou instrução para o agente focado, para todos os ativos do repositório selecionado (`Repo`) ou para todos os ativos (`All`) simultaneamente.
 - [x] **Atalhos Avançados (`Cmd+1..9`)**:
   - Navegação direta entre até 9 panes visíveis, além de atalhos para maximizar/restaurar (`Cmd+Shift+M`) e abrir novo agente (`Cmd+N`).
+
+---
+
+## Consolidação "Nota 10" (`v0.2.0`) [x]
+- [x] **Padrões & Contrato IPC**: `docs/CODE_STANDARDS.md`, `docs/IPC_CONTRACT.md`, `CONTRIBUTING.md` e cliente tipado `src/lib/ipc.ts`.
+- [x] **Qualidade & Testes**: ESLint + Vitest (9 testes) + Clippy (`-D warnings`) + Cargo tests (9 testes) + `ErrorBoundary` + `ToastContainer`.
+- [x] **Segurança & Lifecycle**: CSP explícita, reconciliação de worktrees órfãos no startup e `PtyManager::kill_all` no encerramento.
+- [x] **Produtividade & IDE**: Diff stats (`+X / -Y`), Merge assistido de worktree, busca/filtro no `FileTree`, busca (`Cmd+F`) e zoom (`Cmd++`/`-`/`0`) no terminal, `Cmd+K` com navegação por teclado e arquivos, *Respawn Last Agent*, **Team Templates** e cópia limpa de logs.
+
+---
+
+## Fase 2 — Rumo ao "Nota 100" (Próxima Evolução)
+- [ ] **Agent-to-Agent Handoff**: enviar o `git diff` ou output limpo de um agente diretamente como contexto/prompt para outro agente.
+- [ ] **MCP Server Hub**: gerenciamento centralizado de servidores MCP compartilhados entre `Claude Code`, `Gemini CLI` e `Antigravity`.
+- [ ] **Remote SSH & Devcontainer Agents**: orquestrar agentes rodando em servidores remotos ou containers Docker com a mesma UI local.
