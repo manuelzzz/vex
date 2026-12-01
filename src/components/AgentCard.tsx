@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Copy,
   FileDiff,
   FolderGit2,
   GitBranch,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import { GitDiffStats, ipc } from "../lib/ipc";
 import { AgentSession, useVexStore } from "../store/useVexStore";
-import { TerminalPane } from "./TerminalPane";
+import { readTerminalBuffer, TerminalPane } from "./TerminalPane";
 
 interface AgentCardProps {
   agent: AgentSession;
@@ -64,6 +65,7 @@ export function AgentCard({
   const maximizedAgentId = useVexStore((s) => s.maximizedAgentId);
   const setFocusedAgent = useVexStore((s) => s.setFocusedAgent);
   const toggleMaximizeAgent = useVexStore((s) => s.toggleMaximizeAgent);
+  const notify = useVexStore((s) => s.notify);
 
   const [diffStats, setDiffStats] = useState<GitDiffStats | null>(null);
   const [changedFiles, setChangedFiles] = useState<Array<[string, string]>>([]);
@@ -239,6 +241,27 @@ export function AgentCard({
               ⌘{shortcutIndex}
             </span>
           )}
+          <button
+            type="button"
+            onClick={async (e) => {
+              e.stopPropagation();
+              const text = readTerminalBuffer(agent.sessionId);
+              if (!text) {
+                notify("info", "Terminal buffer is empty");
+                return;
+              }
+              try {
+                await navigator.clipboard.writeText(text);
+                notify("success", `Copied clean log from ${agent.name}`);
+              } catch {
+                notify("error", "Clipboard write permission denied");
+              }
+            }}
+            title="Copy clean terminal output"
+            className="rounded p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             onClick={(e) => {

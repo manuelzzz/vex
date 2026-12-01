@@ -7,11 +7,13 @@ import {
   PanelLeft,
   Plus,
   Square,
+  Users,
 } from "lucide-react";
 import { GridLayout, useVexStore } from "../store/useVexStore";
 
 interface HeaderProps {
   onOpenSpawnAgent: () => void;
+  onOpenTeamTemplates: () => void;
   onOpenCommandPalette: () => void;
   onOpenShortcuts: () => void;
 }
@@ -29,6 +31,7 @@ const LAYOUT_OPTIONS: {
 
 export function Header({
   onOpenSpawnAgent,
+  onOpenTeamTemplates,
   onOpenCommandPalette,
   onOpenShortcuts,
 }: HeaderProps) {
@@ -148,6 +151,17 @@ export function Header({
           className="rounded-md border border-[#27272a] bg-zinc-950 p-1.5 text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200"
         >
           <HelpCircle className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenTeamTemplates}
+          disabled={repos.length === 0}
+          title="Launch Team Template"
+          className="hidden items-center gap-1 rounded-md border border-[#27272a] bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 sm:inline-flex"
+        >
+          <Users className="h-3.5 w-3.5 text-indigo-400" />
+          <span>Teams</span>
         </button>
 
         <button

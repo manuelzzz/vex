@@ -10,21 +10,25 @@ import {
   Pencil,
   Plus,
   Radio,
+  RotateCcw,
   Search,
   Send,
   Square,
   Terminal,
   Trash2,
+  Users,
   X,
   Zap,
 } from "lucide-react";
 import { FileTreeNode, ipc } from "../lib/ipc";
-import { PromptSnippet, useVexStore } from "../store/useVexStore";
+import { PromptSnippet, RecentSpawn, useVexStore } from "../store/useVexStore";
 
 interface CommandPaletteModalProps {
   isOpen: boolean;
   targetAgentId?: string | null;
   onOpenSpawnAgent: () => void;
+  onOpenTeamTemplates: () => void;
+  onRespawnRecent: (recent: RecentSpawn) => void;
   onSelectFile: (repoPath: string, relativePath: string) => void;
   onClose: () => void;
 }
@@ -76,10 +80,13 @@ export function CommandPaletteModal({
   isOpen,
   targetAgentId,
   onOpenSpawnAgent,
+  onOpenTeamTemplates,
+  onRespawnRecent,
   onSelectFile,
   onClose,
 }: CommandPaletteModalProps) {
   const snippets = useVexStore((s) => s.snippets);
+  const recentSpawns = useVexStore((s) => s.recentSpawns);
   const agents = useVexStore((s) => s.agents);
   const repos = useVexStore((s) => s.repos);
   const selectedRepoId = useVexStore((s) => s.selectedRepoId);
@@ -98,6 +105,7 @@ export function CommandPaletteModal({
   const [draftTitle, setDraftTitle] = useState("");
   const [draftPrompt, setDraftPrompt] = useState("");
   const [repoFiles, setRepoFiles] = useState<FlatFileItem[]>([]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
 
   const activeAgents = useMemo(
     () =>
@@ -169,6 +177,7 @@ export function CommandPaletteModal({
   useEffect(() => {
     if (isOpen) {
       setQuery("");
+      setSelectedIndex(0);
       setIsCreating(false);
       setEditingId(null);
       setDraftTitle("");
@@ -206,6 +215,7 @@ export function CommandPaletteModal({
   }, [snippets, query]);
 
   const quickActions = useMemo<QuickAction[]>(() => {
+    const lastRecent = recentSpawns[0];
     const actions: QuickAction[] = [
       {
         id: "action-spawn",
@@ -216,6 +226,30 @@ export function CommandPaletteModal({
         run: () => {
           onClose();
           onOpenSpawnAgent();
+        },
+      },
+      ...(lastRecent
+        ? [
+            {
+              id: "action-respawn-last",
+              label: `Respawn Last Agent: ${lastRecent.name}`,
+              subtitle: lastRecent.shellCmd || "shell",
+              Icon: RotateCcw,
+              run: () => {
+                onClose();
+                onRespawnRecent(lastRecent);
+              },
+            },
+          ]
+        : []),
+      {
+        id: "action-team-templates",
+        label: "Launch Team Template...",
+        subtitle: "Spawn multiple coordinated agents at once",
+        Icon: Users,
+        run: () => {
+          onClose();
+          onOpenTeamTemplates();
         },
       },
       {
@@ -287,8 +321,11 @@ export function CommandPaletteModal({
   }, [
     query,
     repos,
+    recentSpawns,
     onClose,
     onOpenSpawnAgent,
+    onOpenTeamTemplates,
+    onRespawnRecent,
     toggleSidebar,
     setGridLayout,
     selectRepo,
@@ -349,6 +386,62 @@ export function CommandPaletteModal({
 
   const canSend = recipients.length > 0;
 
+  // Build ordered navigable items for ArrowUp / ArrowDown / Enter keyboard navigation
+  const navEntries: Array<{ key: string; run: () => void }> = [];
+  if (query.trim() && canSend) {
+    navEntries.push({
+      key: "custom-prompt",
+      run: () => sendPrompt(query),
+    });
+  }
+  for (const s of filteredSnippets) {
+    navEntries.push({
+      key: `snippet:${s.id}`,
+      run: () => {
+        if (canSend) sendPrompt(s.prompt);
+      },
+    });
+  }
+  for (const f of filteredFiles) {
+    navEntries.push({
+      key: `file:${f.repoId}:${f.relativePath}`,
+      run: () => {
+        onSelectFile(f.repoPath, f.relativePath);
+        onClose();
+      },
+    });
+  }
+  for (const a of quickActions) {
+    navEntries.push({
+      key: `action:${a.id}`,
+      run: a.run,
+    });
+  }
+
+  const clampedIndex =
+    navEntries.length === 0
+      ? -1
+      : Math.min(selectedIndex, navEntries.length - 1);
+  const activeNavKey = clampedIndex >= 0 ? navEntries[clampedIndex].key : null;
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (navEntries.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSelectedIndex((prev) => (prev + 1) % navEntries.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSelectedIndex(
+        (prev) => (prev - 1 + navEntries.length) % navEntries.length
+      );
+    } else if (e.key === "Enter" && !isCreating && !editingId) {
+      if (clampedIndex >= 0) {
+        e.preventDefault();
+        navEntries[clampedIndex].run();
+      }
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 pt-14 backdrop-blur-xs"
@@ -364,7 +457,11 @@ export function CommandPaletteModal({
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIndex(0);
+            }}
+            onKeyDown={handleInputKeyDown}
             placeholder="Run command, switch workspace, or inject prompt..."
             autoFocus
             className="min-w-0 flex-1 bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
@@ -519,7 +616,11 @@ export function CommandPaletteModal({
               type="button"
               disabled={!canSend}
               onClick={() => sendPrompt(query)}
-              className="flex w-full items-center justify-between rounded-md border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-left text-xs text-indigo-200 transition-colors hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+              className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-xs text-indigo-200 transition-colors hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-40 ${
+                activeNavKey === "custom-prompt"
+                  ? "border-indigo-500/60 bg-indigo-500/20"
+                  : "border-indigo-500/30 bg-indigo-500/10"
+              }`}
             >
               <span className="truncate">
                 Send custom prompt:{" "}
@@ -545,7 +646,11 @@ export function CommandPaletteModal({
                 {filteredSnippets.map((snippet) => (
                   <div
                     key={snippet.id}
-                    className="group flex items-start justify-between gap-2 rounded-md border border-transparent px-3 py-1.5 transition-colors hover:border-[#27272a] hover:bg-zinc-900/70"
+                    className={`group flex items-start justify-between gap-2 rounded-md border px-3 py-1.5 transition-colors ${
+                      activeNavKey === `snippet:${snippet.id}`
+                        ? "border-indigo-500/50 bg-indigo-500/10"
+                        : "border-transparent hover:border-[#27272a] hover:bg-zinc-900/70"
+                    }`}
                   >
                     <button
                       type="button"
@@ -600,7 +705,11 @@ export function CommandPaletteModal({
                       onSelectFile(file.repoPath, file.relativePath);
                       onClose();
                     }}
-                    className="flex w-full items-center justify-between gap-2 rounded-md border border-transparent px-3 py-1.5 text-left transition-colors hover:border-[#27272a] hover:bg-zinc-900/70"
+                    className={`flex w-full items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-left transition-colors ${
+                      activeNavKey === `file:${file.repoId}:${file.relativePath}`
+                        ? "border-indigo-500/50 bg-indigo-500/10"
+                        : "border-transparent hover:border-[#27272a] hover:bg-zinc-900/70"
+                    }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <FileCode2 className="h-3.5 w-3.5 shrink-0 text-sky-400" />
@@ -633,7 +742,11 @@ export function CommandPaletteModal({
                       key={action.id}
                       type="button"
                       onClick={action.run}
-                      className="flex w-full items-center justify-between rounded-md border border-transparent px-3 py-1.5 text-left transition-colors hover:border-[#27272a] hover:bg-zinc-900/70"
+                      className={`flex w-full items-center justify-between rounded-md border px-3 py-1.5 text-left transition-colors ${
+                        activeNavKey === `action:${action.id}`
+                          ? "border-indigo-500/50 bg-indigo-500/10"
+                          : "border-transparent hover:border-[#27272a] hover:bg-zinc-900/70"
+                      }`}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <Icon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />

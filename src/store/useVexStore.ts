@@ -77,6 +77,75 @@ export interface ToastItem {
   message: string;
 }
 
+export interface RecentSpawn {
+  id: string;
+  name: string;
+  repoId: string;
+  shellCmd: string;
+  provider: ProviderId | "shell";
+  initialPrompt?: string;
+  isolateWorktree: boolean;
+}
+
+export interface TeamTemplateMember {
+  name: string;
+  shellCmd: string;
+  provider: ProviderId | "shell";
+  isolateWorktree: boolean;
+  initialPrompt?: string;
+}
+
+export interface TeamTemplate {
+  id: string;
+  title: string;
+  members: TeamTemplateMember[];
+}
+
+const DEFAULT_TEAM_TEMPLATES: TeamTemplate[] = [
+  {
+    id: "team-code-review",
+    title: "Code + Review",
+    members: [
+      {
+        name: "Implementer",
+        shellCmd: "claude",
+        provider: "claude",
+        isolateWorktree: true,
+      },
+      {
+        name: "Reviewer",
+        shellCmd: "gemini",
+        provider: "gemini",
+        isolateWorktree: false,
+      },
+    ],
+  },
+  {
+    id: "team-fullstack-trio",
+    title: "Fullstack Trio",
+    members: [
+      {
+        name: "Architect",
+        shellCmd: "claude",
+        provider: "claude",
+        isolateWorktree: true,
+      },
+      {
+        name: "Builder",
+        shellCmd: "agy",
+        provider: "agy",
+        isolateWorktree: true,
+      },
+      {
+        name: "Test Runner",
+        shellCmd: "",
+        provider: "shell",
+        isolateWorktree: false,
+      },
+    ],
+  },
+];
+
 const DEFAULT_SNIPPETS: PromptSnippet[] = [
   {
     id: "preset-review-diff",
@@ -112,6 +181,8 @@ interface VexState {
   terminalFontSize: number;
   snippets: PromptSnippet[];
   providerUsage: ProviderUsageMap;
+  recentSpawns: RecentSpawn[];
+  teamTemplates: TeamTemplate[];
   agents: AgentSession[];
   toasts: ToastItem[];
   focusedAgentId: string | null;
@@ -129,6 +200,9 @@ interface VexState {
   addSnippet: (title: string, prompt: string) => void;
   updateSnippet: (id: string, title: string, prompt: string) => void;
   deleteSnippet: (id: string) => void;
+
+  addTeamTemplate: (title: string, members: TeamTemplateMember[]) => void;
+  deleteTeamTemplate: (id: string) => void;
 
   tickActiveProviderUsage: (seconds: number) => void;
   setProviderQuotaLimit: (provider: ProviderId, quotaLimit: number) => void;
@@ -182,6 +256,8 @@ export const useVexStore = create<VexState>()(
       terminalFontSize: 12.5,
       snippets: DEFAULT_SNIPPETS,
       providerUsage: DEFAULT_PROVIDER_USAGE,
+      recentSpawns: [],
+      teamTemplates: DEFAULT_TEAM_TEMPLATES,
       agents: [],
       toasts: [],
       focusedAgentId: null,
@@ -297,6 +373,23 @@ export const useVexStore = create<VexState>()(
       deleteSnippet: (id) => {
         set((state) => ({
           snippets: state.snippets.filter((s) => s.id !== id),
+        }));
+      },
+
+      addTeamTemplate: (title, members) => {
+        const trimmed = title.trim();
+        if (!trimmed || members.length === 0) return;
+        set((state) => ({
+          teamTemplates: [
+            ...state.teamTemplates,
+            { id: crypto.randomUUID(), title: trimmed, members },
+          ],
+        }));
+      },
+
+      deleteTeamTemplate: (id) => {
+        set((state) => ({
+          teamTemplates: state.teamTemplates.filter((t) => t.id !== id),
         }));
       },
 
@@ -445,10 +538,28 @@ export const useVexStore = create<VexState>()(
               sessions: cur.sessions + 1,
             };
           }
+          const recentEntry: RecentSpawn = {
+            id: crypto.randomUUID(),
+            name: resolvedName,
+            repoId: repo.id,
+            shellCmd: resolvedCmd,
+            provider: resolvedProvider,
+            initialPrompt: resolvedPrompt,
+            isolateWorktree: Boolean(worktreePath),
+          };
+          const dedupedRecent = state.recentSpawns.filter(
+            (r) =>
+              !(
+                r.repoId === recentEntry.repoId &&
+                r.shellCmd === recentEntry.shellCmd &&
+                r.name === recentEntry.name
+              )
+          );
           return {
             agents: [...state.agents, session],
             focusedAgentId: sessionId,
             providerUsage: nextUsage,
+            recentSpawns: [recentEntry, ...dedupedRecent].slice(0, 8),
           };
         });
 
@@ -562,6 +673,8 @@ export const useVexStore = create<VexState>()(
         terminalFontSize: state.terminalFontSize,
         snippets: state.snippets,
         providerUsage: state.providerUsage,
+        recentSpawns: state.recentSpawns,
+        teamTemplates: state.teamTemplates,
       }),
     }
   )

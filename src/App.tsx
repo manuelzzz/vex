@@ -10,9 +10,10 @@ import { Header } from "./components/Header";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { Sidebar } from "./components/Sidebar";
 import { SpawnAgentModal } from "./components/SpawnAgentModal";
+import { TeamTemplateModal } from "./components/TeamTemplateModal";
 import { ToastContainer } from "./components/ToastContainer";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import { AgentSession, useVexStore } from "./store/useVexStore";
+import { AgentSession, RecentSpawn, useVexStore } from "./store/useVexStore";
 
 export function App() {
   const repos = useVexStore((s) => s.repos);
@@ -25,6 +26,7 @@ export function App() {
   const setFocusedAgent = useVexStore((s) => s.setFocusedAgent);
   const toggleMaximizeAgent = useVexStore((s) => s.toggleMaximizeAgent);
   const toggleSidebar = useVexStore((s) => s.toggleSidebar);
+  const spawnAgent = useVexStore((s) => s.spawnAgent);
   const killAgent = useVexStore((s) => s.killAgent);
   const notify = useVexStore((s) => s.notify);
   const tickActiveProviderUsage = useVexStore((s) => s.tickActiveProviderUsage);
@@ -84,6 +86,7 @@ export function App() {
     null
   );
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
   const [paletteTargetAgentId, setPaletteTargetAgentId] = useState<
     string | null
   >(null);
@@ -153,6 +156,50 @@ export function App() {
     [visibleAgents, maximizedAgentId, setFocusedAgent, toggleMaximizeAgent]
   );
 
+  const handleRespawnRecent = useCallback(
+    async (recent: RecentSpawn) => {
+      const repo = repos.find((r) => r.id === recent.repoId);
+      if (!repo) {
+        notify("error", "Original repository is no longer configured");
+        return;
+      }
+      const sessionId = crypto.randomUUID();
+      if (recent.isolateWorktree) {
+        try {
+          const wt = await ipc.createGitWorktree({
+            repoPath: repo.path,
+            sessionId,
+            taskName: recent.name,
+          });
+          spawnAgent({
+            sessionId,
+            name: recent.name,
+            repoId: repo.id,
+            cwd: wt.worktreePath,
+            shellCmd: recent.shellCmd,
+            provider: recent.provider,
+            initialPrompt: recent.initialPrompt,
+            worktreePath: wt.worktreePath,
+            worktreeBranch: wt.branchName,
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify("error", `Failed to respawn worktree: ${msg}`);
+        }
+      } else {
+        spawnAgent({
+          sessionId,
+          name: recent.name,
+          repoId: repo.id,
+          shellCmd: recent.shellCmd,
+          provider: recent.provider,
+          initialPrompt: recent.initialPrompt,
+        });
+      }
+    },
+    [repos, spawnAgent, notify]
+  );
+
   const handleToggleMaximizeFocused = useCallback(() => {
     const targetId = focusedAgentId ?? visibleAgents[0]?.sessionId ?? null;
     if (!targetId) return;
@@ -194,6 +241,7 @@ export function App() {
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#09090b] text-zinc-100">
       <Header
         onOpenSpawnAgent={() => handleOpenSpawn()}
+        onOpenTeamTemplates={() => setIsTeamModalOpen(true)}
         onOpenCommandPalette={() => {
           setPaletteTargetAgentId(null);
           setIsCommandPaletteOpen(true);
@@ -386,10 +434,18 @@ export function App() {
         isOpen={isCommandPaletteOpen}
         targetAgentId={paletteTargetAgentId}
         onOpenSpawnAgent={() => handleOpenSpawn()}
+        onOpenTeamTemplates={() => setIsTeamModalOpen(true)}
+        onRespawnRecent={handleRespawnRecent}
         onSelectFile={(repoPath, relativePath) =>
           setPreviewTarget({ repoPath, relativePath })
         }
         onClose={() => setIsCommandPaletteOpen(false)}
+      />
+
+      <TeamTemplateModal
+        isOpen={isTeamModalOpen}
+        defaultRepoId={selectedRepoId}
+        onClose={() => setIsTeamModalOpen(false)}
       />
 
       <ShortcutsModal

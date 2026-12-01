@@ -17,6 +17,15 @@ interface TerminalPaneProps {
   onFocus: () => void;
 }
 
+const terminalBufferReaders = new Map<string, () => string>();
+
+/**
+ * Reads the clean, ANSI-free scrollback text of an active terminal session.
+ */
+export function readTerminalBuffer(sessionId: string): string {
+  return terminalBufferReaders.get(sessionId)?.() ?? "";
+}
+
 export function TerminalPane({
   sessionId,
   cwd,
@@ -116,6 +125,19 @@ export function TerminalPane({
     terminalRef.current = term;
     fitAddonRef.current = fitAddon;
     searchAddonRef.current = searchAddon;
+
+    terminalBufferReaders.set(sessionId, () => {
+      const buf = term.buffer.active;
+      const lines: string[] = [];
+      for (let i = 0; i < buf.length; i++) {
+        const line = buf.getLine(i);
+        if (line) lines.push(line.translateToString(true));
+      }
+      while (lines.length > 0 && lines[lines.length - 1] === "") {
+        lines.pop();
+      }
+      return lines.join("\n");
+    });
 
     let disposed = false;
     let unlistenOutput: UnlistenFn | null = null;
@@ -271,6 +293,7 @@ export function TerminalPane({
       if (unlistenStatus) unlistenStatus();
       if (unlistenQuota) unlistenQuota();
       if (unlistenExit) unlistenExit();
+      terminalBufferReaders.delete(sessionId);
       term.dispose();
       terminalRef.current = null;
       fitAddonRef.current = null;
