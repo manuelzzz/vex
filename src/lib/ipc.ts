@@ -100,6 +100,10 @@ export const ipc = {
     return invoke<void>("remove_git_worktree", params);
   },
 
+  listGitWorktrees(params: { repoPath: string }): Promise<WorktreeInfo[]> {
+    return invoke<WorktreeInfo[]>("list_git_worktrees", params);
+  },
+
   getProviderRealUsage(): Promise<RealProviderWindow[]> {
     return invoke<RealProviderWindow[]>("get_provider_real_usage");
   },

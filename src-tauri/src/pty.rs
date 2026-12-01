@@ -218,6 +218,19 @@ impl PtyManager {
         }
         Ok(())
     }
+
+    /// Terminates all active PTY sessions cleanly during application shutdown.
+    pub fn kill_all(&self) {
+        if let Ok(mut guard) = self.sessions.lock() {
+            for (_, mut session) in guard.drain() {
+                if let Ok(tracker) = session.tracker.lock() {
+                    tracker.alive.store(false, Ordering::Relaxed);
+                }
+                let _ = session.child.kill();
+                let _ = session.child.wait();
+            }
+        }
+    }
 }
 
 /// Builds a login interactive shell command with full 256-color/truecolor support.

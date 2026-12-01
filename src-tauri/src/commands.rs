@@ -40,7 +40,7 @@ pub struct FilePreviewData {
     pub truncated: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeInfo {
     pub worktree_path: String,
@@ -476,6 +476,59 @@ pub async fn send_native_notification(title: String, body: String) -> Result<(),
     Ok(())
 }
 
+/// Lists Vex-managed git worktrees under `.vex/worktrees/` via `git worktree list --porcelain`.
+#[tauri::command]
+pub async fn list_git_worktrees(repo_path: String) -> Result<Vec<WorktreeInfo>, String> {
+    let root = Path::new(&repo_path);
+    if !root.exists() || !root.is_dir() {
+        return Err(format!("Repository directory does not exist: {repo_path}"));
+    }
+
+    let output = Command::new("git")
+        .args(["worktree", "list", "--porcelain"])
+        .current_dir(root)
+        .output();
+
+    let output = match output {
+        Ok(out) if out.status.success() => out,
+        _ => return Ok(Vec::new()),
+    };
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    Ok(parse_vex_worktrees(&stdout))
+}
+
+fn parse_vex_worktrees(porcelain: &str) -> Vec<WorktreeInfo> {
+    let mut results = Vec::new();
+    let mut current_path: Option<String> = None;
+    let mut current_branch = String::new();
+
+    for line in porcelain.lines().chain(std::iter::once("")) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            if let Some(path) = current_path.take() {
+                if path.contains(".vex/worktrees") || path.contains(".vex\\worktrees") {
+                    results.push(WorktreeInfo {
+                        worktree_path: path,
+                        branch_name: std::mem::take(&mut current_branch),
+                    });
+                }
+            }
+            current_branch.clear();
+            continue;
+        }
+
+        if let Some(rest) = trimmed.strip_prefix("worktree ") {
+            current_path = Some(rest.trim().to_string());
+        } else if let Some(rest) = trimmed.strip_prefix("branch ") {
+            let short = rest.trim().strip_prefix("refs/heads/").unwrap_or(rest.trim());
+            current_branch = short.to_string();
+        }
+    }
+
+    results
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RealProviderWindow {
@@ -727,6 +780,23 @@ mod tests {
     fn slugify_task_sanitizes_and_falls_back() {
         assert_eq!(slugify_task("Auth Refactor #2"), "auth-refactor-2");
         assert_eq!(slugify_task("   ---   "), "agent");
+    }
+
+    #[test]
+    fn parse_vex_worktrees_filters_only_vex_managed_entries() {
+        let porcelain = "\
+worktree /Users/dev/app
+HEAD abc123
+branch refs/heads/main
+
+worktree /Users/dev/app/.vex/worktrees/sess-1
+HEAD def456
+branch refs/heads/vex/auth-sess-1
+";
+        let items = parse_vex_worktrees(porcelain);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].worktree_path, "/Users/dev/app/.vex/worktrees/sess-1");
+        assert_eq!(items[0].branch_name, "vex/auth-sess-1");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, TerminalSquare, FolderPlus } from "lucide-react";
+import { Plus, TerminalSquare, FolderPlus, GitBranch, Trash2, X } from "lucide-react";
+import { ipc, WorktreeInfo } from "./lib/ipc";
 import { AgentCard } from "./components/AgentCard";
 import { AddRepoModal } from "./components/AddRepoModal";
 import { CloseAgentModal } from "./components/CloseAgentModal";
@@ -25,7 +26,50 @@ export function App() {
   const toggleMaximizeAgent = useVexStore((s) => s.toggleMaximizeAgent);
   const toggleSidebar = useVexStore((s) => s.toggleSidebar);
   const killAgent = useVexStore((s) => s.killAgent);
+  const notify = useVexStore((s) => s.notify);
   const tickActiveProviderUsage = useVexStore((s) => s.tickActiveProviderUsage);
+
+  const [orphanedWorktrees, setOrphanedWorktrees] = useState<
+    Array<WorktreeInfo & { repoPath: string; repoName: string }>
+  >([]);
+
+  useEffect(() => {
+    if (repos.length === 0) return;
+    let cancelled = false;
+    const activePaths = new Set(
+      useVexStore
+        .getState()
+        .agents.map((a) => a.worktreePath)
+        .filter(Boolean)
+    );
+
+    Promise.allSettled(
+      repos.map(async (repo) => {
+        const list = await ipc.listGitWorktrees({ repoPath: repo.path });
+        return list
+          .filter((wt) => !activePaths.has(wt.worktreePath))
+          .map((wt) => ({
+            ...wt,
+            repoPath: repo.path,
+            repoName: repo.name,
+          }));
+      })
+    ).then((results) => {
+      if (cancelled) return;
+      const orphans: Array<WorktreeInfo & { repoPath: string; repoName: string }> =
+        [];
+      for (const res of results) {
+        if (res.status === "fulfilled") orphans.push(...res.value);
+      }
+      setOrphanedWorktrees(orphans);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // Only reconcile on initial mount / repo list change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repos.length]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -169,7 +213,55 @@ export function App() {
         )}
 
         {/* Central Agent Grid / Split View + Optional Docked File Viewer */}
-        <main className="min-w-0 flex-1 overflow-hidden bg-[#09090b] p-3">
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#09090b] p-3">
+          {orphanedWorktrees.length > 0 && (
+            <div className="mb-2.5 flex shrink-0 items-center justify-between rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200">
+              <div className="flex items-center gap-2">
+                <GitBranch className="h-3.5 w-3.5 text-amber-400" />
+                <span>
+                  Found <strong>{orphanedWorktrees.length}</strong> orphaned Vex{" "}
+                  {orphanedWorktrees.length === 1 ? "worktree" : "worktrees"}{" "}
+                  from a previous session.
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const targets = [...orphanedWorktrees];
+                    setOrphanedWorktrees([]);
+                    await Promise.allSettled(
+                      targets.map((wt) =>
+                        ipc.removeGitWorktree({
+                          repoPath: wt.repoPath,
+                          worktreePath: wt.worktreePath,
+                          branchName: wt.branchName,
+                          deleteBranch: false,
+                        })
+                      )
+                    );
+                    notify(
+                      "success",
+                      `Cleaned up ${targets.length} orphaned worktree(s)`
+                    );
+                  }}
+                  className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-500/30"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Clean up
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrphanedWorktrees([])}
+                  title="Dismiss"
+                  className="rounded p-0.5 text-amber-300/70 hover:bg-amber-500/20 hover:text-amber-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="min-h-0 flex-1 overflow-hidden">
           {previewTarget && (isPreviewExpanded || visibleAgents.length === 0) ? (
             <FilePreviewPane
               repoPath={previewTarget.repoPath}
@@ -269,6 +361,7 @@ export function App() {
               )}
             </div>
           )}
+          </div>
         </main>
       </div>
 
