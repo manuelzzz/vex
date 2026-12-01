@@ -19,6 +19,12 @@ export interface WorktreeInfo {
   branchName: string;
 }
 
+export interface GitDiffStats {
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+}
+
 export interface RealProviderWindow {
   provider: string;
   tokensUsed: number;
@@ -102,6 +108,17 @@ export const ipc = {
 
   listGitWorktrees(params: { repoPath: string }): Promise<WorktreeInfo[]> {
     return invoke<WorktreeInfo[]>("list_git_worktrees", params);
+  },
+
+  getGitDiffStats(params: { cwd: string }): Promise<GitDiffStats> {
+    return invoke<GitDiffStats>("get_git_diff_stats", params);
+  },
+
+  mergeWorktreeBranch(params: {
+    repoPath: string;
+    branchName: string;
+  }): Promise<void> {
+    return invoke<void>("merge_worktree_branch", params);
   },
 
   getProviderRealUsage(): Promise<RealProviderWindow[]> {

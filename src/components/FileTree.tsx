@@ -3,9 +3,12 @@ import {
   ChevronDown,
   ChevronRight,
   FileCode2,
+  FileDiff,
   Folder,
   FolderOpen,
   RefreshCw,
+  Search,
+  X,
 } from "lucide-react";
 import { FileTreeNode, ipc } from "../lib/ipc";
 
@@ -28,6 +31,8 @@ export function FileTree({ repoPath, onSelectFile }: FileTreeProps) {
   const [nodes, setNodes] = useState<FileTreeNode[]>([]);
   const [gitStatus, setGitStatus] = useState<Record<string, string>>({});
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
+  const [searchQuery, setSearchQuery] = useState("");
+  const [modifiedOnly, setModifiedOnly] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,15 +80,44 @@ export function FileTree({ repoPath, onSelectFile }: FileTreeProps) {
   }, [gitStatus]);
 
   const changedCount = Object.keys(gitStatus).length;
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredNodes = useMemo(() => {
+    if (!normalizedQuery && !modifiedOnly) return nodes;
+
+    const filterList = (items: FileTreeNode[]): FileTreeNode[] => {
+      const out: FileTreeNode[] = [];
+      for (const node of items) {
+        if (node.isDir) {
+          const children = node.children ? filterList(node.children) : [];
+          if (children.length > 0) {
+            out.push({ ...node, children });
+          }
+        } else {
+          const matchesQuery =
+            !normalizedQuery ||
+            node.path.toLowerCase().includes(normalizedQuery);
+          const matchesModified = !modifiedOnly || Boolean(gitStatus[node.path]);
+          if (matchesQuery && matchesModified) {
+            out.push(node);
+          }
+        }
+      }
+      return out;
+    };
+
+    return filterList(nodes);
+  }, [nodes, normalizedQuery, modifiedOnly, gitStatus]);
 
   const toggleDir = (dirPath: string) => {
     setExpandedDirs((prev) => ({ ...prev, [dirPath]: !prev[dirPath] }));
   };
 
   const renderNodes = (items: FileTreeNode[], depth = 0) => {
+    const autoExpand = Boolean(normalizedQuery || modifiedOnly);
     return items.map((node) => {
       if (node.isDir) {
-        const isExpanded = Boolean(expandedDirs[node.path]);
+        const isExpanded = autoExpand || Boolean(expandedDirs[node.path]);
         const hasChanges = modifiedDirPrefixes.has(node.path);
 
         return (
@@ -166,14 +200,52 @@ export function FileTree({ repoPath, onSelectFile }: FileTreeProps) {
             ? `${changedCount} ${changedCount === 1 ? "change" : "changes"}`
             : "Clean working tree"}
         </span>
-        <button
-          type="button"
-          onClick={() => fetchTreeAndStatus(false)}
-          title="Refresh file tree"
-          className="rounded p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
-        >
-          <RefreshCw className={`h-3 w-3 ${isLoading ? "animate-spin" : ""}`} />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setModifiedOnly((v) => !v)}
+            title="Show only modified files"
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+              modifiedOnly
+                ? "bg-amber-500/20 text-amber-300"
+                : "text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+            }`}
+          >
+            <FileDiff className="h-3 w-3" />
+            <span>Modified</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => fetchTreeAndStatus(false)}
+            title="Refresh file tree"
+            className="rounded p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            <RefreshCw className={`h-3 w-3 ${isLoading ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* Quick file filter */}
+      <div className="border-b border-[#27272a] px-2 py-1.5">
+        <div className="flex items-center gap-1.5 rounded border border-[#27272a] bg-zinc-950 px-2 py-1">
+          <Search className="h-3 w-3 shrink-0 text-zinc-500" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter files..."
+            className="min-w-0 flex-1 bg-transparent text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="text-zinc-500 hover:text-zinc-200"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-1.5">
@@ -181,12 +253,12 @@ export function FileTree({ repoPath, onSelectFile }: FileTreeProps) {
           <div className="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-[11px] text-rose-300">
             {error}
           </div>
-        ) : nodes.length === 0 ? (
+        ) : filteredNodes.length === 0 ? (
           <div className="px-2 py-4 text-center text-[11px] text-zinc-600">
-            {isLoading ? "Loading files..." : "No files found"}
+            {isLoading ? "Loading files..." : "No matching files"}
           </div>
         ) : (
-          <div className="space-y-0.5">{renderNodes(nodes)}</div>
+          <div className="space-y-0.5">{renderNodes(filteredNodes)}</div>
         )}
       </div>
     </div>

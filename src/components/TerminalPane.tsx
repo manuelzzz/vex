@@ -1,7 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { isGlobalShortcutEvent } from "../hooks/useKeyboardShortcuts";
 import { ipc, PtyQuotaPayload, PtyRuntimeStatus } from "../lib/ipc";
 import { inferProviderFromCmd, useVexStore } from "../store/useVexStore";
@@ -26,7 +28,14 @@ export function TerminalPane({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
+  const searchAddonRef = useRef<SearchAddon | null>(null);
   const setAgentStatus = useVexStore((s) => s.setAgentStatus);
+  const terminalFontSize = useVexStore((s) => s.terminalFontSize);
+  const adjustTerminalFontSize = useVexStore((s) => s.adjustTerminalFontSize);
+  const resetTerminalFontSize = useVexStore((s) => s.resetTerminalFontSize);
+
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     const container = containerRef.current;
@@ -35,7 +44,7 @@ export function TerminalPane({
     const term = new Terminal({
       cursorBlink: true,
       cursorStyle: "bar",
-      fontSize: 12.5,
+      fontSize: useVexStore.getState().terminalFontSize,
       lineHeight: 1.35,
       fontFamily:
         '"JetBrains Mono", "SF Mono", "Fira Code", Menlo, Monaco, Consolas, monospace',
@@ -67,19 +76,46 @@ export function TerminalPane({
     });
 
     const fitAddon = new FitAddon();
+    const searchAddon = new SearchAddon();
     term.loadAddon(fitAddon);
+    term.loadAddon(searchAddon);
     term.open(container);
 
-    // Let global Vex shortcuts (Cmd/Ctrl + N/W/B/K///1..4) bypass xterm.js
+    // Let global Vex shortcuts (Cmd/Ctrl + N/W/B/K///1..9/Shift+M) bypass xterm.js,
+    // and handle terminal-local Cmd+F / Cmd++/Cmd+-/Cmd+0.
     term.attachCustomKeyEventHandler((e) => {
       if (isGlobalShortcutEvent(e)) {
         return false;
+      }
+      if (e.type === "keydown" && (e.metaKey || e.ctrlKey) && !e.altKey) {
+        const key = e.key.toLowerCase();
+        if (key === "f" && !e.shiftKey) {
+          e.preventDefault();
+          setIsSearchOpen(true);
+          return false;
+        }
+        if (key === "=" || key === "+") {
+          e.preventDefault();
+          adjustTerminalFontSize(1);
+          return false;
+        }
+        if (key === "-") {
+          e.preventDefault();
+          adjustTerminalFontSize(-1);
+          return false;
+        }
+        if (key === "0") {
+          e.preventDefault();
+          resetTerminalFontSize();
+          return false;
+        }
       }
       return true;
     });
 
     terminalRef.current = term;
     fitAddonRef.current = fitAddon;
+    searchAddonRef.current = searchAddon;
 
     let disposed = false;
     let unlistenOutput: UnlistenFn | null = null;
@@ -238,20 +274,105 @@ export function TerminalPane({
       term.dispose();
       terminalRef.current = null;
       fitAddonRef.current = null;
+      searchAddonRef.current = null;
     };
-  }, [sessionId, cwd, shellCmd, initialPrompt, setAgentStatus]);
+  }, [
+    sessionId,
+    cwd,
+    shellCmd,
+    initialPrompt,
+    setAgentStatus,
+    adjustTerminalFontSize,
+    resetTerminalFontSize,
+  ]);
 
   useEffect(() => {
-    if (isFocused && terminalRef.current) {
+    const term = terminalRef.current;
+    const fit = fitAddonRef.current;
+    if (!term || !fit) return;
+    if (term.options.fontSize !== terminalFontSize) {
+      term.options.fontSize = terminalFontSize;
+      fit.fit();
+      const { rows, cols } = term;
+      if (rows > 0 && cols > 0) {
+        ipc.resizeSession({ sessionId, rows, cols }).catch(() => {});
+      }
+    }
+  }, [terminalFontSize, sessionId]);
+
+  useEffect(() => {
+    if (isFocused && terminalRef.current && !isSearchOpen) {
       terminalRef.current.focus();
     }
-  }, [isFocused]);
+  }, [isFocused, isSearchOpen]);
 
   return (
-    <div
-      ref={containerRef}
-      onMouseDown={onFocus}
-      className="h-full w-full overflow-hidden bg-[#09090b]"
-    />
+    <div className="relative h-full w-full overflow-hidden bg-[#09090b]">
+      {isSearchOpen && (
+        <div className="absolute top-2 right-3 z-20 flex items-center gap-1 rounded-md border border-[#27272a] bg-zinc-950/95 px-2 py-1 shadow-xl">
+          <Search className="h-3 w-3 text-zinc-500" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSearchQuery(val);
+              if (val) {
+                searchAddonRef.current?.findNext(val);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (e.shiftKey) {
+                  searchAddonRef.current?.findPrevious(searchQuery);
+                } else {
+                  searchAddonRef.current?.findNext(searchQuery);
+                }
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setIsSearchOpen(false);
+                terminalRef.current?.focus();
+              }
+            }}
+            placeholder="Find in terminal..."
+            autoFocus
+            className="w-36 bg-transparent text-[11px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => searchAddonRef.current?.findPrevious(searchQuery)}
+            title="Previous match (Shift+Enter)"
+            className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            <ChevronUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => searchAddonRef.current?.findNext(searchQuery)}
+            title="Next match (Enter)"
+            className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsSearchOpen(false);
+              terminalRef.current?.focus();
+            }}
+            title="Close search (Esc)"
+            className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      <div
+        ref={containerRef}
+        onMouseDown={onFocus}
+        className="h-full w-full overflow-hidden bg-[#09090b]"
+      />
+    </div>
   );
 }

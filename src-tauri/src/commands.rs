@@ -47,6 +47,14 @@ pub struct WorktreeInfo {
     pub branch_name: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitDiffStats {
+    pub files_changed: u64,
+    pub insertions: u64,
+    pub deletions: u64,
+}
+
 /// Spawns a new PTY session for an agent in the target repository directory.
 #[tauri::command]
 pub async fn spawn_agent_session(
@@ -529,6 +537,118 @@ fn parse_vex_worktrees(porcelain: &str) -> Vec<WorktreeInfo> {
     results
 }
 
+fn parse_shortstat(line: &str) -> GitDiffStats {
+    let mut stats = GitDiffStats {
+        files_changed: 0,
+        insertions: 0,
+        deletions: 0,
+    };
+
+    for part in line.split(',') {
+        let trimmed = part.trim();
+        let num = trimmed
+            .split_whitespace()
+            .next()
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(0);
+        if trimmed.contains("file") {
+            stats.files_changed = num;
+        } else if trimmed.contains("insertion") {
+            stats.insertions = num;
+        } else if trimmed.contains("deletion") {
+            stats.deletions = num;
+        }
+    }
+
+    stats
+}
+
+/// Returns a lightweight diff summary (`filesChanged`, `insertions`, `deletions`) for `cwd`.
+#[tauri::command]
+pub async fn get_git_diff_stats(cwd: String) -> Result<GitDiffStats, String> {
+    let root = Path::new(&cwd);
+    if !root.exists() || !root.is_dir() {
+        return Ok(GitDiffStats {
+            files_changed: 0,
+            insertions: 0,
+            deletions: 0,
+        });
+    }
+
+    let output = Command::new("git")
+        .args(["diff", "--shortstat", "HEAD"])
+        .current_dir(root)
+        .output();
+
+    let stdout = match output {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).into_owned(),
+        _ => match Command::new("git")
+            .args(["diff", "--shortstat"])
+            .current_dir(root)
+            .output()
+        {
+            Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).into_owned(),
+            _ => String::new(),
+        },
+    };
+
+    let mut stats = parse_shortstat(&stdout);
+
+    // Include untracked files in `files_changed` count.
+    if let Ok(status_out) = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(root)
+        .output()
+    {
+        if status_out.status.success() {
+            let untracked = String::from_utf8_lossy(&status_out.stdout)
+                .lines()
+                .filter(|l| l.starts_with("??"))
+                .count() as u64;
+            stats.files_changed += untracked;
+        }
+    }
+
+    Ok(stats)
+}
+
+/// Merges a worktree branch into the main repository's current branch, aborting cleanly on conflicts.
+#[tauri::command]
+pub async fn merge_worktree_branch(
+    repo_path: String,
+    branch_name: String,
+) -> Result<(), String> {
+    let root = Path::new(&repo_path);
+    if !root.exists() || !root.is_dir() {
+        return Err(format!("Repository directory does not exist: {repo_path}"));
+    }
+
+    let msg = format!("Merge {branch_name} from Vex worktree");
+    let output = Command::new("git")
+        .args(["merge", "--no-ff", &branch_name, "-m", &msg])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("Failed to execute git merge: {e}"))?;
+
+    if !output.status.success() {
+        let _ = Command::new("git")
+            .args(["merge", "--abort"])
+            .current_dir(root)
+            .output();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        return Err(if !stderr.is_empty() {
+            stderr
+        } else if !stdout.is_empty() {
+            stdout
+        } else {
+            "Git merge failed (conflicts or uncommitted changes)".to_string()
+        });
+    }
+
+    Ok(())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RealProviderWindow {
@@ -780,6 +900,14 @@ mod tests {
     fn slugify_task_sanitizes_and_falls_back() {
         assert_eq!(slugify_task("Auth Refactor #2"), "auth-refactor-2");
         assert_eq!(slugify_task("   ---   "), "agent");
+    }
+
+    #[test]
+    fn parse_shortstat_extracts_counts() {
+        let s = parse_shortstat(" 3 files changed, 42 insertions(+), 7 deletions(-)");
+        assert_eq!(s.files_changed, 3);
+        assert_eq!(s.insertions, 42);
+        assert_eq!(s.deletions, 7);
     }
 
     #[test]

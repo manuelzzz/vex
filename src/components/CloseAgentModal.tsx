@@ -1,4 +1,4 @@
-import { AlertTriangle, GitBranch, Trash2, X } from "lucide-react";
+import { AlertTriangle, GitBranch, GitMerge, Trash2, X } from "lucide-react";
 import { AgentSession } from "../store/useVexStore";
 
 interface CloseAgentModalProps {
@@ -7,6 +7,7 @@ interface CloseAgentModalProps {
   onConfirm: (options: {
     removeWorktree: boolean;
     deleteBranch: boolean;
+    mergeWorktree?: boolean;
   }) => void;
 }
 
@@ -88,12 +89,27 @@ export function CloseAgentModal({
               <button
                 type="button"
                 onClick={() =>
+                  onConfirm({
+                    removeWorktree: true,
+                    deleteBranch: true,
+                    mergeWorktree: true,
+                  })
+                }
+                title="Merge committed branch changes into main repo and remove worktree"
+                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500"
+              >
+                <GitMerge className="h-3.5 w-3.5" />
+                Merge &amp; Cleanup
+              </button>
+              <button
+                type="button"
+                onClick={() =>
                   onConfirm({ removeWorktree: true, deleteBranch: false })
                 }
                 className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Remove Worktree
+                Remove
               </button>
             </>
           ) : (

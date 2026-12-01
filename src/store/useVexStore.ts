@@ -109,6 +109,7 @@ interface VexState {
   selectedRepoId: string | null;
   gridLayout: GridLayout;
   isSidebarOpen: boolean;
+  terminalFontSize: number;
   snippets: PromptSnippet[];
   providerUsage: ProviderUsageMap;
   agents: AgentSession[];
@@ -122,6 +123,8 @@ interface VexState {
   selectRepo: (repoId: string | null) => void;
   setGridLayout: (layout: GridLayout) => void;
   toggleSidebar: () => void;
+  adjustTerminalFontSize: (delta: number) => void;
+  resetTerminalFontSize: () => void;
 
   addSnippet: (title: string, prompt: string) => void;
   updateSnippet: (id: string, title: string, prompt: string) => void;
@@ -151,7 +154,11 @@ interface VexState {
   ) => void;
   killAgent: (
     sessionId: string,
-    options?: { removeWorktree?: boolean; deleteBranch?: boolean }
+    options?: {
+      removeWorktree?: boolean;
+      deleteBranch?: boolean;
+      mergeWorktree?: boolean;
+    }
   ) => Promise<void>;
   setFocusedAgent: (sessionId: string | null) => void;
   toggleMaximizeAgent: (sessionId: string) => void;
@@ -172,6 +179,7 @@ export const useVexStore = create<VexState>()(
       selectedRepoId: null,
       gridLayout: "split",
       isSidebarOpen: true,
+      terminalFontSize: 12.5,
       snippets: DEFAULT_SNIPPETS,
       providerUsage: DEFAULT_PROVIDER_USAGE,
       agents: [],
@@ -244,6 +252,19 @@ export const useVexStore = create<VexState>()(
 
       toggleSidebar: () => {
         set((state) => ({ isSidebarOpen: !state.isSidebarOpen }));
+      },
+
+      adjustTerminalFontSize: (delta) => {
+        set((state) => ({
+          terminalFontSize: Math.min(
+            20,
+            Math.max(9, Number((state.terminalFontSize + delta).toFixed(1)))
+          ),
+        }));
+      },
+
+      resetTerminalFontSize: () => {
+        set({ terminalFontSize: 12.5 });
       },
 
       addSnippet: (title, prompt) => {
@@ -448,6 +469,26 @@ export const useVexStore = create<VexState>()(
           ? get().repos.find((r) => r.id === agent.repoId)
           : undefined;
 
+        if (options?.mergeWorktree && agent?.worktreeBranch && repo) {
+          try {
+            await ipc.mergeWorktreeBranch({
+              repoPath: repo.path,
+              branchName: agent.worktreeBranch,
+            });
+            get().notify(
+              "success",
+              `Merged ${agent.worktreeBranch} into ${repo.branch}`
+            );
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            get().notify(
+              "error",
+              `Merge failed (worktree kept): ${msg}`
+            );
+            return;
+          }
+        }
+
         try {
           await ipc.killSession({ sessionId });
         } catch {
@@ -518,6 +559,7 @@ export const useVexStore = create<VexState>()(
         selectedRepoId: state.selectedRepoId,
         gridLayout: state.gridLayout,
         isSidebarOpen: state.isSidebarOpen,
+        terminalFontSize: state.terminalFontSize,
         snippets: state.snippets,
         providerUsage: state.providerUsage,
       }),

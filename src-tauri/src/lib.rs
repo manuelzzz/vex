@@ -21,6 +21,8 @@ pub fn run() {
             commands::create_git_worktree,
             commands::remove_git_worktree,
             commands::list_git_worktrees,
+            commands::get_git_diff_stats,
+            commands::merge_worktree_branch,
             commands::send_native_notification,
             commands::get_provider_real_usage,
         ])

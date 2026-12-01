@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import {
+  FileDiff,
   FolderGit2,
   GitBranch,
   Maximize2,
@@ -7,6 +9,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { GitDiffStats, ipc } from "../lib/ipc";
 import { AgentSession, useVexStore } from "../store/useVexStore";
 import { TerminalPane } from "./TerminalPane";
 
@@ -14,6 +17,7 @@ interface AgentCardProps {
   agent: AgentSession;
   shortcutIndex?: number;
   onOpenSnippets: (sessionId: string) => void;
+  onSelectFile: (repoPath: string, relativePath: string) => void;
   onRequestClose: (agent: AgentSession) => void;
 }
 
@@ -53,12 +57,49 @@ export function AgentCard({
   agent,
   shortcutIndex,
   onOpenSnippets,
+  onSelectFile,
   onRequestClose,
 }: AgentCardProps) {
   const focusedAgentId = useVexStore((s) => s.focusedAgentId);
   const maximizedAgentId = useVexStore((s) => s.maximizedAgentId);
   const setFocusedAgent = useVexStore((s) => s.setFocusedAgent);
   const toggleMaximizeAgent = useVexStore((s) => s.toggleMaximizeAgent);
+
+  const [diffStats, setDiffStats] = useState<GitDiffStats | null>(null);
+  const [changedFiles, setChangedFiles] = useState<Array<[string, string]>>([]);
+  const [isFilesMenuOpen, setIsFilesMenuOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const stats = await ipc.getGitDiffStats({ cwd: agent.cwd });
+        if (!cancelled) setDiffStats(stats);
+      } catch {
+        // Ignore transient git read errors
+      }
+    };
+    poll();
+    const timer = window.setInterval(poll, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [agent.cwd]);
+
+  const handleToggleFilesMenu = async () => {
+    if (isFilesMenuOpen) {
+      setIsFilesMenuOpen(false);
+      return;
+    }
+    try {
+      const statusMap = await ipc.getGitStatus({ path: agent.cwd });
+      setChangedFiles(Object.entries(statusMap));
+    } catch {
+      setChangedFiles([]);
+    }
+    setIsFilesMenuOpen(true);
+  };
 
   const isFocused = focusedAgentId === agent.sessionId;
   const isMaximized = maximizedAgentId === agent.sessionId;
@@ -117,6 +158,75 @@ export function AgentCard({
               <Terminal className="h-2.5 w-2.5" />
               {agent.shellCmd}
             </span>
+          )}
+
+          {diffStats && diffStats.filesChanged > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleFilesMenu();
+                }}
+                title={`${diffStats.filesChanged} changed file(s) — click to inspect`}
+                className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 hover:bg-amber-500/20"
+              >
+                <FileDiff className="h-2.5 w-2.5" />
+                <span>{diffStats.filesChanged}f</span>
+                {(diffStats.insertions > 0 || diffStats.deletions > 0) && (
+                  <span className="hidden sm:inline">
+                    <span className="text-emerald-300">
+                      +{diffStats.insertions}
+                    </span>{" "}
+                    <span className="text-rose-300">
+                      -{diffStats.deletions}
+                    </span>
+                  </span>
+                )}
+              </button>
+
+              {isFilesMenuOpen && (
+                <div
+                  onMouseDown={(e) => e.stopPropagation()}
+                  className="absolute top-7 left-0 z-30 w-64 rounded-md border border-[#27272a] bg-zinc-950 p-1.5 shadow-2xl"
+                >
+                  <div className="mb-1 flex items-center justify-between px-2 py-0.5 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+                    <span>Changed in {agent.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsFilesMenuOpen(false)}
+                      className="text-zinc-500 hover:text-zinc-200"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <div className="max-h-48 space-y-0.5 overflow-y-auto">
+                    {changedFiles.length === 0 ? (
+                      <div className="px-2 py-2 text-[11px] text-zinc-500">
+                        No modified files
+                      </div>
+                    ) : (
+                      changedFiles.map(([filePath, status]) => (
+                        <button
+                          key={filePath}
+                          type="button"
+                          onClick={() => {
+                            onSelectFile(agent.cwd, filePath);
+                            setIsFilesMenuOpen(false);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left font-mono text-[11px] text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+                        >
+                          <span className="truncate">{filePath}</span>
+                          <span className="shrink-0 text-[10px] text-amber-400">
+                            {status}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </div>
 

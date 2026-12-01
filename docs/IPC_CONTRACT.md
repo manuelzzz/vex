@@ -31,6 +31,8 @@ Documentação oficial de todos os **Commands** (`invoke`) e **Events** (`listen
 | `create_git_worktree` | `{ repoPath: string, sessionId: string, taskName: string }` | `WorktreeInfo` | Cria `.vex/worktrees/<sessionId>` na branch `vex/<slug>-<id>` e garante `.vex/` em `.git/info/exclude`. |
 | `remove_git_worktree` | `{ repoPath: string, worktreePath: string, branchName?: string \| null, deleteBranch?: boolean }` | `()` | Executa `git worktree remove --force` e opcionalmente `git branch -D`. |
 | `list_git_worktrees` | `{ repoPath: string }` | `WorktreeInfo[]` | Lista worktrees gerenciados pelo Vex (`.vex/worktrees/*`) via `git worktree list --porcelain`. |
+| `get_git_diff_stats` | `{ cwd: string }` | `GitDiffStats` | Retorna resumo `{ filesChanged, insertions, deletions }` via `git diff --shortstat` + untracked. |
+| `merge_worktree_branch` | `{ repoPath: string, branchName: string }` | `()` | Executa `git merge --no-ff` da branch do worktree na branch principal, abortando em conflitos. |
 
 ### Telemetria & Notificações (`commands.rs`)
 

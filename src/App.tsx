@@ -322,6 +322,9 @@ export function App() {
                         setPaletteTargetAgentId(sessionId);
                         setIsCommandPaletteOpen(true);
                       }}
+                      onSelectFile={(repoPath, relativePath) =>
+                        setPreviewTarget({ repoPath, relativePath })
+                      }
                       onRequestClose={handleRequestCloseAgent}
                     />
                   </div>
@@ -338,6 +341,9 @@ export function App() {
                           setPaletteTargetAgentId(sessionId);
                           setIsCommandPaletteOpen(true);
                         }}
+                        onSelectFile={(repoPath, relativePath) =>
+                          setPreviewTarget({ repoPath, relativePath })
+                        }
                         onRequestClose={handleRequestCloseAgent}
                       />
                     ))}
