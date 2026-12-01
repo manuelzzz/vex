@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import {
   Code2,
   Eye,
@@ -10,15 +9,9 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
+import { FilePreviewData, ipc } from "../lib/ipc";
 import { CodeHighlighter } from "./CodeHighlighter";
 import { MarkdownRenderer } from "./MarkdownRenderer";
-
-interface FilePreviewData {
-  content: string;
-  diff: string;
-  isBinary: boolean;
-  truncated: boolean;
-}
 
 interface FilePreviewPaneProps {
   repoPath: string;
@@ -59,7 +52,7 @@ export function FilePreviewPane({
       setIsLoading(true);
       setError(null);
       try {
-        const res = await invoke<FilePreviewData>("read_file_content", {
+        const res = await ipc.readFileContent({
           repoPath,
           relativePath,
         });

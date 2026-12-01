@@ -1,5 +1,4 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import {
   Check,
   Columns2,
@@ -19,8 +18,8 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { FileTreeNode, ipc } from "../lib/ipc";
 import { PromptSnippet, useVexStore } from "../store/useVexStore";
-import { FileTreeNode } from "./FileTree";
 
 interface CommandPaletteModalProps {
   isOpen: boolean;
@@ -132,7 +131,7 @@ export function CommandPaletteModal({
     let cancelled = false;
     Promise.allSettled(
       targetRepos.map(async (r) => {
-        const tree = await invoke<FileTreeNode[]>("get_repo_tree", {
+        const tree = await ipc.getRepoTree({
           path: r.path,
         });
         const items: FlatFileItem[] = [];
@@ -311,7 +310,7 @@ export function CommandPaletteModal({
     const payload = `${promptText.trim()}\r`;
     await Promise.allSettled(
       recipients.map((agent) =>
-        invoke("write_to_session", {
+        ipc.writeToSession({
           sessionId: agent.sessionId,
           data: payload,
         })

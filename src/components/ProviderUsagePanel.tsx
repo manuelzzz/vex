@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import {
   BarChart3,
   ChevronDown,
@@ -9,17 +8,8 @@ import {
   RotateCcw,
   SlidersHorizontal,
 } from "lucide-react";
+import { ipc, RealProviderWindow } from "../lib/ipc";
 import { ProviderId, useVexStore } from "../store/useVexStore";
-
-interface RealProviderWindow {
-  provider: string;
-  tokensUsed: number;
-  cacheReadTokens: number;
-  requestsCount: number;
-  windowStartMs?: number | null;
-  resetsAtMs?: number | null;
-  source: string;
-}
 
 interface ProviderMeta {
   id: ProviderId;
@@ -108,7 +98,7 @@ export function ProviderUsagePanel() {
   const fetchRealUsage = useCallback(async (silent = false) => {
     if (!silent) setIsRefreshing(true);
     try {
-      const list = await invoke<RealProviderWindow[]>("get_provider_real_usage");
+      const list = await ipc.getProviderRealUsage();
       const map: Record<string, RealProviderWindow> = {};
       for (const item of list) {
         map[item.provider] = item;

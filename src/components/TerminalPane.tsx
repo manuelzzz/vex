@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { isGlobalShortcutEvent } from "../hooks/useKeyboardShortcuts";
+import { ipc, PtyQuotaPayload, PtyRuntimeStatus } from "../lib/ipc";
 import { inferProviderFromCmd, useVexStore } from "../store/useVexStore";
 
 interface TerminalPaneProps {
@@ -95,7 +95,7 @@ export function TerminalPane({
         fitAddonRef.current.fit();
         const { rows, cols } = terminalRef.current;
         if (rows > 0 && cols > 0) {
-          invoke("resize_session", { sessionId, rows, cols }).catch(() => {
+          ipc.resizeSession({ sessionId, rows, cols }).catch(() => {
             // Session may not be ready yet or already exited
           });
         }
@@ -113,7 +113,7 @@ export function TerminalPane({
       ) {
         setAgentStatus(sessionId, "running");
       }
-      invoke("write_to_session", { sessionId, data }).catch(() => {
+      ipc.writeToSession({ sessionId, data }).catch(() => {
         // Ignore write failures after process exit
       });
     });
@@ -138,7 +138,7 @@ export function TerminalPane({
           }
         );
 
-        unlistenStatus = await listen<"running" | "waiting_input" | "idle">(
+        unlistenStatus = await listen<PtyRuntimeStatus>(
           `pty-status-${sessionId}`,
           (event) => {
             if (disposed) return;
@@ -154,7 +154,7 @@ export function TerminalPane({
                   (a) => a.sessionId === sessionId
                 );
                 const label = agent ? `${agent.name} (${agent.repoName})` : sessionId;
-                invoke("send_native_notification", {
+                ipc.sendNativeNotification({
                   title: "VEX — Agent Waiting for Input",
                   body: `${label} is waiting for your approval or input.`,
                 }).catch(() => {});
@@ -163,10 +163,9 @@ export function TerminalPane({
           }
         );
 
-        unlistenQuota = await listen<{
-          hitLimit: boolean;
-          resetsAtMs?: number;
-        }>(`pty-quota-${sessionId}`, (event) => {
+        unlistenQuota = await listen<PtyQuotaPayload>(
+          `pty-quota-${sessionId}`,
+          (event) => {
           if (disposed || !event.payload.hitLimit) return;
           const state = useVexStore.getState();
           const agent = state.agents.find((a) => a.sessionId === sessionId);
@@ -189,7 +188,7 @@ export function TerminalPane({
         if (disposed) return;
 
         fitAddon.fit();
-        await invoke("spawn_agent_session", {
+        await ipc.spawnAgentSession({
           sessionId,
           cwd,
           shellCmd: shellCmd || null,
@@ -206,7 +205,7 @@ export function TerminalPane({
           const delayMs = shellCmd?.trim() ? 900 : 250;
           promptTimer = window.setTimeout(() => {
             if (!disposed) {
-              invoke("write_to_session", {
+              ipc.writeToSession({
                 sessionId,
                 data: `${trimmedPrompt}\r`,
               }).catch(() => {

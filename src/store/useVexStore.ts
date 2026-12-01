@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { ipc } from "../lib/ipc";
 
 export interface Repository {
   id: string;
@@ -178,7 +178,7 @@ export const useVexStore = create<VexState>()(
 
         let branch = "main";
         try {
-          branch = await invoke<string>("get_git_branch", {
+          branch = await ipc.getGitBranch({
             path: trimmedPath,
           });
         } catch {
@@ -211,7 +211,7 @@ export const useVexStore = create<VexState>()(
         const repo = get().repos.find((r) => r.id === repoId);
         if (!repo) return;
         try {
-          const branch = await invoke<string>("get_git_branch", {
+          const branch = await ipc.getGitBranch({
             path: repo.path,
           });
           set((state) => ({
@@ -439,14 +439,14 @@ export const useVexStore = create<VexState>()(
           : undefined;
 
         try {
-          await invoke("kill_session", { sessionId });
+          await ipc.killSession({ sessionId });
         } catch {
           // Session may already have exited
         }
 
         if (options?.removeWorktree && agent?.worktreePath && repo) {
           try {
-            await invoke("remove_git_worktree", {
+            await ipc.removeGitWorktree({
               repoPath: repo.path,
               worktreePath: agent.worktreePath,
               branchName: agent.worktreeBranch ?? null,

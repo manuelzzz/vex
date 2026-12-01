@@ -1,12 +1,7 @@
 import { useState, useEffect, FormEvent } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { GitBranch, Sparkles, Terminal, X } from "lucide-react";
+import { ipc } from "../lib/ipc";
 import { useVexStore } from "../store/useVexStore";
-
-interface WorktreeInfo {
-  worktreePath: string;
-  branchName: string;
-}
 
 interface SpawnAgentModalProps {
   isOpen: boolean;
@@ -123,7 +118,7 @@ export function SpawnAgentModal({
     if (isolateWorktree) {
       setIsSubmitting(true);
       try {
-        const info = await invoke<WorktreeInfo>("create_git_worktree", {
+        const info = await ipc.createGitWorktree({
           repoPath: repo.path,
           sessionId,
           taskName: name || `agent-${agents.length + 1}`,

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import {
   ChevronDown,
   ChevronRight,
@@ -8,13 +7,9 @@ import {
   FolderOpen,
   RefreshCw,
 } from "lucide-react";
+import { FileTreeNode, ipc } from "../lib/ipc";
 
-export interface FileTreeNode {
-  name: string;
-  path: string;
-  isDir: boolean;
-  children?: FileTreeNode[];
-}
+export type { FileTreeNode };
 
 interface FileTreeProps {
   repoPath: string;
@@ -42,8 +37,8 @@ export function FileTree({ repoPath, onSelectFile }: FileTreeProps) {
       if (!silent) setIsLoading(true);
       try {
         const [treeData, statusData] = await Promise.all([
-          invoke<FileTreeNode[]>("get_repo_tree", { path: repoPath }),
-          invoke<Record<string, string>>("get_git_status", { path: repoPath }),
+          ipc.getRepoTree({ path: repoPath }),
+          ipc.getGitStatus({ path: repoPath }),
         ]);
         setNodes(treeData);
         setGitStatus(statusData);
