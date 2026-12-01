@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   FolderGit2,
   FolderTree,
@@ -36,12 +36,7 @@ export function Sidebar({
   const [activeTab, setActiveTab] = useState<SidebarTab>("repos");
 
   const selectedRepo = repos.find((r) => r.id === selectedRepoId) ?? null;
-
-  useEffect(() => {
-    if (!selectedRepo && activeTab === "files") {
-      setActiveTab("repos");
-    }
-  }, [selectedRepo, activeTab]);
+  const effectiveTab: SidebarTab = selectedRepo ? activeTab : "repos";
 
   const countAgentsForRepo = (repoId: string) =>
     agents.filter(
@@ -63,7 +58,7 @@ export function Sidebar({
             type="button"
             onClick={() => setActiveTab("repos")}
             className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
-              activeTab === "repos"
+              effectiveTab === "repos"
                 ? "bg-zinc-800 text-zinc-100"
                 : "text-zinc-500 hover:text-zinc-300"
             }`}
@@ -81,7 +76,7 @@ export function Sidebar({
                 : "Select a repository first"
             }
             className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              activeTab === "files"
+              effectiveTab === "files"
                 ? "bg-zinc-800 text-zinc-100"
                 : "text-zinc-500 hover:text-zinc-300"
             }`}
@@ -101,7 +96,7 @@ export function Sidebar({
         </button>
       </div>
 
-      {activeTab === "files" && selectedRepo ? (
+      {effectiveTab === "files" && selectedRepo ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex items-center justify-between border-b border-[#27272a] bg-zinc-950/60 px-3 py-1.5">
             <span className="truncate text-[11px] font-medium text-zinc-200">

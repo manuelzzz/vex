@@ -303,8 +303,8 @@ export function ProviderUsagePanel() {
                   ? real.resetsAtMs
                   : null;
 
-              let pct = 0;
-              let detailText = "0%";
+              let pct: number;
+              let detailText: string;
 
               if (ptyLimitActive) {
                 pct = 100;

@@ -9,6 +9,7 @@ import { Header } from "./components/Header";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { Sidebar } from "./components/Sidebar";
 import { SpawnAgentModal } from "./components/SpawnAgentModal";
+import { ToastContainer } from "./components/ToastContainer";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { AgentSession, useVexStore } from "./store/useVexStore";
 
@@ -307,6 +308,8 @@ export function App() {
           await killAgent(id, options);
         }}
       />
+
+      <ToastContainer />
     </div>
   );
 }

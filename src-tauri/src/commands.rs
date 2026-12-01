@@ -31,7 +31,7 @@ pub struct FileTreeNode {
     pub children: Option<Vec<FileTreeNode>>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilePreviewData {
     pub content: String,
@@ -192,8 +192,8 @@ fn read_dir_recursive(
         }
     }
 
-    dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    dirs.sort_by_key(|a| a.name.to_lowercase());
+    files.sort_by_key(|a| a.name.to_lowercase());
     dirs.extend(files);
     Ok(dirs)
 }
@@ -717,4 +717,31 @@ pub async fn get_provider_real_usage() -> Result<Vec<RealProviderWindow>, String
     let gemini = read_dir_activity_5h("gemini", &gemini_dir, now);
 
     Ok(vec![claude, agy, gemini])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slugify_task_sanitizes_and_falls_back() {
+        assert_eq!(slugify_task("Auth Refactor #2"), "auth-refactor-2");
+        assert_eq!(slugify_task("   ---   "), "agent");
+    }
+
+    #[test]
+    fn parse_iso8601_utc_ms_parses_known_timestamp() {
+        // 1970-01-01T00:01:00.000Z == 60_000 ms
+        assert_eq!(parse_iso8601_utc_ms("1970-01-01T00:01:00.000Z"), Some(60_000));
+        assert!(parse_iso8601_utc_ms("2026-12-01T16:10:05.123Z").is_some());
+        assert_eq!(parse_iso8601_utc_ms("invalid"), None);
+    }
+
+    #[tokio::test]
+    async fn read_file_content_blocks_path_traversal() {
+        let err = read_file_content(".".to_string(), "../Cargo.toml".to_string())
+            .await
+            .expect_err("path traversal must fail");
+        assert!(err.contains("Invalid relative file path"));
+    }
 }

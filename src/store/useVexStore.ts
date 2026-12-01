@@ -71,6 +71,12 @@ export interface PromptSnippet {
   prompt: string;
 }
 
+export interface ToastItem {
+  id: string;
+  type: "info" | "success" | "error";
+  message: string;
+}
+
 const DEFAULT_SNIPPETS: PromptSnippet[] = [
   {
     id: "preset-review-diff",
@@ -106,6 +112,7 @@ interface VexState {
   snippets: PromptSnippet[];
   providerUsage: ProviderUsageMap;
   agents: AgentSession[];
+  toasts: ToastItem[];
   focusedAgentId: string | null;
   maximizedAgentId: string | null;
 
@@ -148,6 +155,8 @@ interface VexState {
   ) => Promise<void>;
   setFocusedAgent: (sessionId: string | null) => void;
   toggleMaximizeAgent: (sessionId: string) => void;
+  notify: (type: ToastItem["type"], message: string) => void;
+  dismissToast: (id: string) => void;
 }
 
 function basename(path: string): string {
@@ -166,6 +175,7 @@ export const useVexStore = create<VexState>()(
       snippets: DEFAULT_SNIPPETS,
       providerUsage: DEFAULT_PROVIDER_USAGE,
       agents: [],
+      toasts: [],
       focusedAgentId: null,
       maximizedAgentId: null,
 
@@ -176,7 +186,7 @@ export const useVexStore = create<VexState>()(
           return existing;
         }
 
-        let branch = "main";
+        let branch: string;
         try {
           branch = await ipc.getGitBranch({
             path: trimmedPath,
@@ -452,8 +462,10 @@ export const useVexStore = create<VexState>()(
               branchName: agent.worktreeBranch ?? null,
               deleteBranch: options.deleteBranch ?? false,
             });
-          } catch {
-            // Best-effort cleanup if worktree was already removed manually
+            get().notify("success", `Removed worktree for ${agent.name}`);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            get().notify("error", `Worktree cleanup failed: ${msg}`);
           }
         }
 
@@ -477,6 +489,24 @@ export const useVexStore = create<VexState>()(
           maximizedAgentId:
             state.maximizedAgentId === sessionId ? null : sessionId,
           focusedAgentId: sessionId,
+        }));
+      },
+
+      notify: (type, message) => {
+        const id = crypto.randomUUID();
+        set((state) => ({
+          toasts: [...state.toasts.slice(-3), { id, type, message }],
+        }));
+        if (typeof window !== "undefined") {
+          window.setTimeout(() => {
+            get().dismissToast(id);
+          }, 4500);
+        }
+      },
+
+      dismissToast: (id) => {
+        set((state) => ({
+          toasts: state.toasts.filter((t) => t.id !== id),
         }));
       },
     }),

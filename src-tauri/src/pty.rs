@@ -453,7 +453,7 @@ fn strip_ansi(input: &str) -> String {
             match chars.peek().copied() {
                 Some('[') => {
                     chars.next();
-                    while let Some(c) = chars.next() {
+                    for c in chars.by_ref() {
                         if ('@'..='~').contains(&c) {
                             break;
                         }
@@ -554,5 +554,50 @@ fn drain_valid_utf8(pending: &mut Vec<u8>) -> String {
                 format!("{out}{rest}")
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drain_valid_utf8_preserves_split_multibyte_chars() {
+        // "🚀" is 4 bytes: F0 9F 9A 80
+        let mut pending = vec![b'h', b'i', 0xF0, 0x9F];
+        let first = drain_valid_utf8(&mut pending);
+        assert_eq!(first, "hi");
+        assert_eq!(pending, vec![0xF0, 0x9F]);
+
+        pending.extend_from_slice(&[0x9A, 0x80, b'!']);
+        let second = drain_valid_utf8(&mut pending);
+        assert_eq!(second, "🚀!");
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn strip_ansi_removes_csi_and_osc_sequences() {
+        let raw = "\x1b[32mhello\x1b[0m \x1b]0;window title\x07world\r\n";
+        assert_eq!(strip_ansi(raw), "hello world\n");
+    }
+
+    #[test]
+    fn detects_waiting_for_input_prompts() {
+        assert!(looks_like_waiting_for_input("Running tests...\nAllow tool execution? [y/N]"));
+        assert!(looks_like_waiting_for_input("Press Enter to continue"));
+        assert!(!looks_like_waiting_for_input("Compiling vex v0.1.0\nFinished dev target"));
+    }
+
+    #[test]
+    fn detects_quota_limit_and_reset_duration() {
+        let evt = detect_quota_limit("Error: 5-hour limit reached · resets in 2h 15m")
+            .expect("should detect quota limit");
+        assert!(evt.hit_limit);
+        assert!(evt.resets_at_ms.is_some());
+
+        let dur = parse_relative_reset_duration("resets in 2h 15m").unwrap();
+        assert_eq!(dur, Duration::from_secs(2 * 3600 + 15 * 60));
+
+        assert!(detect_quota_limit("Normal build output").is_none());
     }
 }
