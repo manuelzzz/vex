@@ -1,0 +1,27 @@
+mod commands;
+mod pty;
+
+use pty::PtyManager;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(PtyManager::new())
+        .invoke_handler(tauri::generate_handler![
+            commands::spawn_agent_session,
+            commands::write_to_session,
+            commands::resize_session,
+            commands::kill_session,
+            commands::get_git_branch,
+            commands::get_repo_tree,
+            commands::get_git_status,
+            commands::read_file_content,
+            commands::create_git_worktree,
+            commands::remove_git_worktree,
+            commands::send_native_notification,
+            commands::get_provider_real_usage,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Vex Tauri application");
+}
