@@ -75,3 +75,14 @@ Este documento define os milestones para levar o **Vex** da fundação funcional
 - [ ] **Agent-to-Agent Handoff**: enviar o `git diff` ou output limpo de um agente diretamente como contexto/prompt para outro agente.
 - [ ] **MCP Server Hub**: gerenciamento centralizado de servidores MCP compartilhados entre `Claude Code`, `Gemini CLI` e `Antigravity`.
 - [ ] **Remote SSH & Devcontainer Agents**: orquestrar agentes rodando em servidores remotos ou containers Docker com a mesma UI local.
+
+---
+
+## v2.0 — Vex Native (100% Rust + GPU)
+**Objetivo:** Migrar do runtime WebView/React (`v0.2.0`) para um emulador/orquestrador terminal-first estilo iTerm2 em **100% Rust + GPU** (`eframe`/`egui` + `vt100` + `portable-pty`), cross-platform (macOS, Linux e Windows). Veja o blueprint completo em [V2_NATIVE_REFACTOR.md](V2_NATIVE_REFACTOR.md).
+
+- [ ] **Fase 1 — Workspace & `vex-core`**: Cargo Workspace (`vex-core` + `vex-ui`), migração headless de PTY/`vt100`, Git, FS, Quota, `state.rs` e `calendar.rs`.
+- [ ] **Fase 2 — Shell GPU & `TerminalWidget`**: janela `eframe` com tema iTerm2 e renderizador de terminal nativo em GPU.
+- [ ] **Fase 3 — Sidebar Esquerda**: `Search Tabs`, Attention Queue (`⌘J`), Agent Tabs verticais (`⌘1..9`) e `AI Quota` no rodapé.
+- [ ] **Fase 4 — Painel Direito Recolhível (`⌘\`)**: abas `Files` (Markdown + syntax), `Git` (diff/worktrees/merge), `Tasks` (+ Scratchpad) e `Calendar` (agenda + Pomodoro).
+- [ ] **Fase 5 — Overlays & Release `v2.0.0-alpha.1`**: `⌘K`, `⌘N`, `⌘/`, documentação atualizada e validação completa via `cargo clippy` + `cargo test`.

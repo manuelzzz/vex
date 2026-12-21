@@ -72,3 +72,4 @@ npm run tauri build
 - [Padrões de Código](docs/CODE_STANDARDS.md) — Convenções para Rust, TypeScript, React e Zustand.
 - [Contribuindo](CONTRIBUTING.md) — Guia de SemVer, Conventional Commits e checklist pré-PR.
 - [Roadmap do MVP & Fase 2](docs/ROADMAP_MVP.md) — Milestones concluídas (`v0.2.0`) e evolução futura.
+- [Plano Vex v2.0 Native (Rust + GPU)](docs/V2_NATIVE_REFACTOR.md) — Arquitetura do refactor 100% Rust (`eframe`/`egui` + `vt100`) e fases de execução.
