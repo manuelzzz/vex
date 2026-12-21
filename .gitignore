@@ -1,13 +1,7 @@
-# Dependencies & build artifacts
-node_modules/
-dist/
-dist-ssr/
-*.local
+# Rust build artifacts
+target/
 
-# Rust / Tauri build output
-src-tauri/target/
-
-# Vex runtime worktrees
+# Vex runtime worktrees & local data
 .vex/
 
 # OS & editor files

@@ -132,11 +132,11 @@ Projetada para eliminar *context switching* ao operar 3–6 agentes em paralelo:
 ## 6. Checklist das 5 Fases de Execução
 
 ### Fase 1 — Workspace & `vex-core`
-- [ ] Criar `Cargo.toml` workspace root (`crates/vex-core`, `crates/vex-ui`).
-- [ ] Migrar e modularizar `pty.rs` (com `vt100::Parser`), `git.rs`, `fs.rs`, `quota.rs` e `notify.rs` para `crates/vex-core`.
-- [ ] Criar `state.rs` (`~/.vex/state.json`) e `calendar.rs` (`~/.vex/agenda.json` + leitura opcional macOS).
-- [ ] Remover o stack Tauri/React (`src/`, `package.json`, `src-tauri/`) mantendo `v0.2.0` na tag Git.
-- [ ] Validar `cargo test -p vex-core`.
+- [x] Criar `Cargo.toml` workspace root (`crates/vex-core`, `crates/vex-ui`).
+- [x] Migrar e modularizar `pty.rs` (com `vt100::Parser`), `git.rs`, `fs.rs`, `quota.rs` e `notify.rs` para `crates/vex-core`.
+- [x] Criar `state.rs` (`~/.vex/state.json`) e `calendar.rs` (`~/.vex/agenda.json` + leitura opcional macOS).
+- [x] Remover o stack Tauri/React (`src/`, `package.json`, `src-tauri/`) mantendo `v0.2.0` na tag Git.
+- [x] Validar `cargo test -p vex-core`.
 
 ### Fase 2 — Shell GPU (`vex-ui`) & Emulador de Terminal Nativo
 - [ ] Configurar janela `eframe` e `theme.rs` (paleta iTerm2/Catppuccin).
