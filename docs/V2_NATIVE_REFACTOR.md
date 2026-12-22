@@ -139,9 +139,9 @@ Projetada para eliminar *context switching* ao operar 3–6 agentes em paralelo:
 - [x] Validar `cargo test -p vex-core`.
 
 ### Fase 2 — Shell GPU (`vex-ui`) & Emulador de Terminal Nativo
-- [ ] Configurar janela `eframe` e `theme.rs` (paleta iTerm2/Catppuccin).
-- [ ] Implementar `TerminalWidget` com `egui::Painter` lendo `vt100::Screen`.
-- [ ] Garantir fidelidade de teclado (setas, `Ctrl+C`, `Tab`, `Esc`, `Backspace`), seleção de texto, scrollback e `⌘C`/`⌘V`.
+- [x] Configurar janela `eframe` e `theme.rs` (paleta iTerm2/Catppuccin).
+- [x] Implementar `TerminalWidget` com `egui::Painter` lendo `vt100::Screen`.
+- [x] Garantir fidelidade de teclado (setas, `Ctrl+C`, `Tab`, `Esc`, `Backspace`), seleção de texto, scrollback e `⌘C`/`⌘V`.
 
 ### Fase 3 — Sidebar Esquerda (`left_panel.rs`)
 - [ ] Implementar `Search Tabs` e botão de ordenação `↑↓`.

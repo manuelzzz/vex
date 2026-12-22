@@ -6,4 +6,7 @@ authors.workspace = true
 description = "Native GPU terminal orchestrator UI for Vex"
 
 [dependencies]
+eframe = "0.31"
+uuid = { version = "1", features = ["v4"] }
 vex-core = { path = "../vex-core" }
+vt100 = "0.15"
