@@ -3302,6 +3302,7 @@ dependencies = [
 name = "vex-ui"
 version = "2.0.0-alpha.1"
 dependencies = [
+ "chrono",
  "eframe",
  "uuid",
  "vex-core",

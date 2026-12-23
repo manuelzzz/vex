@@ -1,4 +1,6 @@
 use crate::left_panel::{render_left_panel, LeftPanelAction, LeftPanelState};
+use crate::preview::{is_markdown_path, PreviewMode};
+use crate::right_panel::{render_right_panel, RightPanelAction, RightPanelState};
 use crate::terminal_widget::{render_terminal, TerminalViewState};
 use crate::theme;
 use eframe::egui::{self, Frame, Key};
@@ -6,10 +8,15 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
+use vex_core::fs::{get_repo_tree, read_file_content, FileTreeNode};
+use vex_core::git::{
+    get_git_branch, get_git_diff_stats, get_git_status, list_git_worktrees,
+    merge_worktree_branch, remove_git_worktree, GitDiffStats, WorktreeInfo,
+};
 use vex_core::notify::send_native_notification;
 use vex_core::pty::{AgentRuntimeStatus, PtyManager};
 use vex_core::quota::{get_provider_real_usage, RealProviderWindow};
-use vex_core::state::{load_state, save_state, VexState};
+use vex_core::state::{load_state, save_scratchpad, save_state, VexState};
 
 pub struct AgentTab {
     pub session_id: String,
@@ -19,6 +26,15 @@ pub struct AgentTab {
     pub provider: String,
 }
 
+struct RepoSnapshot {
+    cwd: String,
+    tree: Vec<FileTreeNode>,
+    git_status: HashMap<String, String>,
+    branch: String,
+    diff_stats: GitDiffStats,
+    worktrees: Vec<WorktreeInfo>,
+}
+
 pub struct VexApp {
     state: VexState,
     pty: PtyManager,
@@ -26,8 +42,12 @@ pub struct VexApp {
     active_tab_id: Option<String>,
     view_states: HashMap<String, TerminalViewState>,
     left_panel: LeftPanelState,
+    right_panel: RightPanelState,
     quota_rx: Option<mpsc::Receiver<Vec<RealProviderWindow>>>,
     last_quota_poll: Instant,
+    repo_rx: Option<mpsc::Receiver<RepoSnapshot>>,
+    last_repo_poll: Instant,
+    last_synced_cwd: String,
     notified_waiting: HashSet<String>,
 }
 
@@ -44,14 +64,19 @@ impl VexApp {
             active_tab_id: None,
             view_states: HashMap::new(),
             left_panel: LeftPanelState::default(),
+            right_panel: RightPanelState::new(),
             quota_rx: None,
             last_quota_poll: Instant::now() - Duration::from_secs(30),
+            repo_rx: None,
+            last_repo_poll: Instant::now() - Duration::from_secs(30),
+            last_synced_cwd: String::new(),
             notified_waiting: HashSet::new(),
         };
 
         let default_cwd = app.default_cwd();
         app.spawn_tab("zsh", "", "shell", Some(&default_cwd));
         app.trigger_quota_refresh();
+        app.trigger_repo_refresh(&default_cwd);
         app
     }
 
@@ -66,6 +91,14 @@ impl VexApp {
             .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from))
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|| "/".to_string())
+    }
+
+    fn active_cwd(&self) -> String {
+        self.active_tab_id
+            .as_deref()
+            .and_then(|id| self.tabs.iter().find(|t| t.session_id == id))
+            .map(|t| t.cwd.clone())
+            .unwrap_or_else(|| self.default_cwd())
     }
 
     fn spawn_tab(&mut self, title: &str, cmd: &str, provider: &str, cwd: Option<&str>) {
@@ -139,6 +172,29 @@ impl VexApp {
         });
     }
 
+    fn trigger_repo_refresh(&mut self, cwd: &str) {
+        let cwd_owned = cwd.to_string();
+        self.last_repo_poll = Instant::now();
+        self.last_synced_cwd = cwd_owned.clone();
+        let (tx, rx) = mpsc::channel();
+        self.repo_rx = Some(rx);
+        std::thread::spawn(move || {
+            let tree = get_repo_tree(&cwd_owned).unwrap_or_default();
+            let git_status = get_git_status(&cwd_owned).unwrap_or_default();
+            let branch = get_git_branch(&cwd_owned).unwrap_or_else(|_| "unknown".to_string());
+            let diff_stats = get_git_diff_stats(&cwd_owned);
+            let worktrees = list_git_worktrees(&cwd_owned).unwrap_or_default();
+            let _ = tx.send(RepoSnapshot {
+                cwd: cwd_owned,
+                tree,
+                git_status,
+                branch,
+                diff_stats,
+                worktrees,
+            });
+        });
+    }
+
     fn poll_background_events(&mut self) {
         if let Some(rx) = &self.quota_rx {
             if let Ok(windows) = rx.try_recv() {
@@ -151,6 +207,28 @@ impl VexApp {
 
         if self.last_quota_poll.elapsed() >= Duration::from_secs(15) && self.quota_rx.is_none() {
             self.trigger_quota_refresh();
+        }
+
+        if let Some(rx) = &self.repo_rx {
+            if let Ok(snap) = rx.try_recv() {
+                if snap.cwd == self.active_cwd() {
+                    self.right_panel.repo_tree = snap.tree;
+                    self.right_panel.git_status = snap.git_status;
+                    self.right_panel.branch = snap.branch;
+                    self.right_panel.diff_stats = snap.diff_stats;
+                    self.right_panel.worktrees = snap.worktrees;
+                }
+                self.repo_rx = None;
+            }
+        }
+
+        let current_cwd = self.active_cwd();
+        if self.repo_rx.is_none()
+            && (current_cwd != self.last_synced_cwd
+                || (self.state.right_panel_open
+                    && self.last_repo_poll.elapsed() >= Duration::from_secs(5)))
+        {
+            self.trigger_repo_refresh(&current_cwd);
         }
 
         let active_id = self.active_tab_id.clone();
@@ -186,6 +264,7 @@ impl VexApp {
 
     fn handle_global_shortcuts(&mut self, ctx: &egui::Context) {
         let mut toggle_left = false;
+        let mut toggle_right = false;
         let mut jump_blocked = false;
         let mut spawn_new = false;
         let mut close_active = false;
@@ -206,6 +285,8 @@ impl VexApp {
                 self.state.terminal_font_size = 13.0;
             } else if i.key_pressed(Key::B) {
                 toggle_left = true;
+            } else if i.key_pressed(Key::Backslash) {
+                toggle_right = true;
             } else if i.key_pressed(Key::J) {
                 jump_blocked = true;
             } else if i.key_pressed(Key::N) {
@@ -235,6 +316,9 @@ impl VexApp {
 
         if toggle_left {
             self.state.left_panel_open = !self.state.left_panel_open;
+        }
+        if toggle_right {
+            self.state.right_panel_open = !self.state.right_panel_open;
         }
         if jump_blocked {
             self.jump_next_blocked();
@@ -294,6 +378,86 @@ impl eframe::App for VexApp {
             }
         }
 
+        let current_cwd = self.active_cwd();
+        if self.state.right_panel_open {
+            let action =
+                render_right_panel(ctx, &current_cwd, &mut self.state, &mut self.right_panel);
+            match action {
+                RightPanelAction::None => {}
+                RightPanelAction::RefreshRepoData => {
+                    self.trigger_repo_refresh(&current_cwd);
+                }
+                RightPanelAction::OpenFile(rel_path) => {
+                    match read_file_content(&current_cwd, &rel_path) {
+                        Ok(data) => {
+                            if self.right_panel.preview_mode != PreviewMode::Diff {
+                                self.right_panel.preview_mode = if is_markdown_path(&rel_path) {
+                                    PreviewMode::Rendered
+                                } else if !data.diff.trim().is_empty() {
+                                    PreviewMode::Diff
+                                } else {
+                                    PreviewMode::Raw
+                                };
+                            }
+                            self.right_panel.selected_file = Some(rel_path);
+                            self.right_panel.preview_data = Some(data);
+                        }
+                        Err(err) => {
+                            self.right_panel.status_message = Some(err);
+                        }
+                    }
+                }
+                RightPanelAction::SpawnFromTask { title, prompt } => {
+                    self.spawn_tab(&title, "claude", "claude", Some(&current_cwd));
+                    if let Some(sid) = self.active_tab_id.clone() {
+                        let cmd = format!("{prompt}\r");
+                        let _ = self.pty.write(&sid, cmd.as_bytes());
+                    }
+                }
+                RightPanelAction::MergeWorktree {
+                    repo_path,
+                    branch_name,
+                    worktree_path,
+                } => match merge_worktree_branch(&repo_path, &branch_name) {
+                    Ok(()) => {
+                        let _ = remove_git_worktree(
+                            &repo_path,
+                            &worktree_path,
+                            Some(&branch_name),
+                            true,
+                        );
+                        self.right_panel.status_message =
+                            Some(format!("Merged {branch_name} & cleaned worktree"));
+                        self.trigger_repo_refresh(&repo_path);
+                    }
+                    Err(err) => {
+                        self.right_panel.status_message = Some(format!("Merge failed: {err}"));
+                    }
+                },
+                RightPanelAction::RemoveWorktree {
+                    repo_path,
+                    worktree_path,
+                    branch_name,
+                } => match remove_git_worktree(
+                    &repo_path,
+                    &worktree_path,
+                    branch_name.as_deref(),
+                    false,
+                ) {
+                    Ok(()) => {
+                        self.right_panel.status_message = Some("Worktree removed".to_string());
+                        self.trigger_repo_refresh(&repo_path);
+                    }
+                    Err(err) => {
+                        self.right_panel.status_message = Some(format!("Remove failed: {err}"));
+                    }
+                },
+                RightPanelAction::SaveState => {
+                    let _ = save_state(&self.state);
+                }
+            }
+        }
+
         let active_id = self
             .active_tab_id
             .clone()
@@ -334,6 +498,9 @@ impl eframe::App for VexApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.right_panel.scratchpad_dirty {
+            let _ = save_scratchpad(&self.right_panel.scratchpad);
+        }
         self.pty.kill_all();
         let _ = save_state(&self.state);
     }

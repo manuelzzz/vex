@@ -149,10 +149,10 @@ Projetada para eliminar *context switching* ao operar 3–6 agentes em paralelo:
 - [x] Integrar widget fixo `AI Quota (5h Real + countdown)` no rodapé.
 
 ### Fase 4 — Painel Direito Recolhível (`right_panel.rs`, `⌘\`)
-- [ ] Implementar aba `Files` (árvore, busca, *Modified only*, syntax highlighting e Markdown).
-- [ ] Implementar aba `Git` (status, diff colorido, worktrees e Merge & Cleanup).
-- [ ] Implementar aba `Tasks` (backlog + Spawn from Task + Scratchpad `~/.vex/scratchpad.md`).
-- [ ] Implementar aba `Calendar` (mini-calendário mensal, agenda do dia e Pomodoro timer).
+- [x] Implementar aba `Files` (árvore, busca, *Modified only*, syntax highlighting e Markdown).
+- [x] Implementar aba `Git` (status, diff colorido, worktrees e Merge & Cleanup).
+- [x] Implementar aba `Tasks` (backlog + Spawn from Task + Scratchpad `~/.vex/scratchpad.md`).
+- [x] Implementar aba `Calendar` (mini-calendário mensal, agenda do dia e Pomodoro timer).
 
 ### Fase 5 — Overlays (`⌘K`, `⌘N`, `⌘/`) & Release `v2.0.0-alpha.1`
 - [ ] Implementar `CommandPalette`, `SpawnModal` e `ShortcutsModal` nativos em `egui`.
