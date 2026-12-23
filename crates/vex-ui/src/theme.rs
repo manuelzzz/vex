@@ -5,14 +5,11 @@ pub const BG_TERMINAL: Color32 = Color32::from_rgb(0x1e, 0x1e, 0x2e);
 pub const BG_SURFACE: Color32 = Color32::from_rgb(0x26, 0x26, 0x37);
 pub const BORDER: Color32 = Color32::from_rgb(0x31, 0x32, 0x44);
 pub const FG_PRIMARY: Color32 = Color32::from_rgb(0xcd, 0xd6, 0xf4);
-#[allow(dead_code)]
 pub const FG_MUTED: Color32 = Color32::from_rgb(0x7f, 0x84, 0x9c);
 pub const INDIGO: Color32 = Color32::from_rgb(0x81, 0x8c, 0xf8);
-#[allow(dead_code)]
+pub const BLUE: Color32 = Color32::from_rgb(0x89, 0xb4, 0xfa);
 pub const GREEN: Color32 = Color32::from_rgb(0xa6, 0xe3, 0xa1);
-#[allow(dead_code)]
 pub const AMBER: Color32 = Color32::from_rgb(0xf9, 0xe2, 0xaf);
-#[allow(dead_code)]
 pub const RED: Color32 = Color32::from_rgb(0xf3, 0x8b, 0xa8);
 pub const SELECTION_BG: Color32 = Color32::from_rgba_premultiplied(0x81, 0x8c, 0xf8, 0x44);
 

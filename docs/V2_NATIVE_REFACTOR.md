@@ -144,9 +144,9 @@ Projetada para eliminar *context switching* ao operar 3–6 agentes em paralelo:
 - [x] Garantir fidelidade de teclado (setas, `Ctrl+C`, `Tab`, `Esc`, `Backspace`), seleção de texto, scrollback e `⌘C`/`⌘V`.
 
 ### Fase 3 — Sidebar Esquerda (`left_panel.rs`)
-- [ ] Implementar `Search Tabs` e botão de ordenação `↑↓`.
-- [ ] Implementar Attention Queue (`⌘J`) e lista vertical de Agent Tabs (`⌘1..9`).
-- [ ] Integrar widget fixo `AI Quota (5h Real + countdown)` no rodapé.
+- [x] Implementar `Search Tabs` e botão de ordenação `↑↓`.
+- [x] Implementar Attention Queue (`⌘J`) e lista vertical de Agent Tabs (`⌘1..9`).
+- [x] Integrar widget fixo `AI Quota (5h Real + countdown)` no rodapé.
 
 ### Fase 4 — Painel Direito Recolhível (`right_panel.rs`, `⌘\`)
 - [ ] Implementar aba `Files` (árvore, busca, *Modified only*, syntax highlighting e Markdown).

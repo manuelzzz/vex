@@ -1,4 +1,5 @@
 mod app;
+mod left_panel;
 mod terminal_widget;
 mod theme;
 
