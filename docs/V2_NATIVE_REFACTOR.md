@@ -155,9 +155,9 @@ Projetada para eliminar *context switching* ao operar 3–6 agentes em paralelo:
 - [x] Implementar aba `Calendar` (mini-calendário mensal, agenda do dia e Pomodoro timer).
 
 ### Fase 5 — Overlays (`⌘K`, `⌘N`, `⌘/`) & Release `v2.0.0-alpha.1`
-- [ ] Implementar `CommandPalette`, `SpawnModal` e `ShortcutsModal` nativos em `egui`.
-- [ ] Configurar atalhos globais: `⌘1..9`, `⌘J`, `⌘N`, `⌘W`, `⌘K`, `⌘B`, `⌘\`, `⌘+`/`⌘-`/`⌘0`.
-- [ ] Atualizar `README.md` e `docs/ARCHITECTURE.md` e publicar `v2.0.0-alpha.1`.
+- [x] Implementar `CommandPalette`, `SpawnModal` e `ShortcutsModal` nativos em `egui`.
+- [x] Configurar atalhos globais: `⌘1..9`, `⌘J`, `⌘N`, `⌘W`, `⌘K`, `⌘B`, `⌘\`, `⌘+`/`⌘-`/`⌘0`.
+- [x] Atualizar `README.md` e `docs/ARCHITECTURE.md` e publicar `v2.0.0-alpha.1`.
 
 ---
 

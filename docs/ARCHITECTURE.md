@@ -1,118 +1,76 @@
-# Vex — Arquitetura do Sistema
+# Vex v2.0 ("Native") — Arquitetura do Sistema
 
-O **Vex** (*"Your agents orchestrator"*) é uma aplicação desktop construída sobre **Tauri v2** (backend em Rust) e **React + TypeScript + Tailwind CSS + xterm.js** (frontend), projetada para orquestrar múltiplos agentes de IA em paralelo sobre múltiplos repositórios Git locais.
+O **Vex** é construído como um **Cargo Workspace 100% Rust**, desacoplando toda a lógica headless (`crates/vex-core`) da interface gráfica GPU (`crates/vex-ui` sobre `eframe`/`egui`).
 
 ---
 
-## 1. Visão Geral da Arquitetura IPC
-
-A comunicação entre Frontend e Backend utiliza os dois canais nativos do Tauri v2:
-
-- **Commands (`invoke`)**: Chamadas RPC tipadas (Frontend → Backend) para controle de ciclo de vida de PTYs e operações Git.
-- **Events (`listen` / `emit`)**: Streaming assíncrono de alta frequência (Backend → Frontend) para saída de terminal (`pty-output-{session_id}`) e sinalização de encerramento (`pty-exit-{session_id}`).
+## 1. Diagrama de Arquitetura
 
 ```mermaid
 flowchart LR
-  subgraph Frontend["Frontend (WebView — React + TypeScript)"]
-    UI["Header / Sidebar / Grid"]
-    Store["Zustand Store (useVexStore + persist)"]
-    XTerm["TerminalPane (xterm.js + FitAddon)"]
-    UI --> Store
-    UI --> XTerm
+  subgraph UI["crates/vex-ui (eframe / egui GPU)"]
+    App["VexApp (app.rs)"]
+    Left["left_panel.rs (Tabs + AI Quota)"]
+    Term["terminal_widget.rs (egui::Painter)"]
+    Right["right_panel.rs (Files/Git/Tasks/Cal)"]
+    Overlays["overlays.rs (⌘K / ⌘N / ⌘/)"]
+    App --> Left
+    App --> Term
+    App --> Right
+    App --> Overlays
   end
 
-  subgraph IPC["Tauri v2 IPC Bridge"]
-    CMD["invoke(): PTY (spawn/write/resize/kill), Files & Git (get_repo_tree, get_git_status, read_file_content, get_git_branch), Worktrees (create_git_worktree, remove_git_worktree)"]
-    EVT["emit()/listen(): pty-output-{id}, pty-exit-{id}"]
+  subgraph Core["crates/vex-core (Headless, Zero GUI)"]
+    Pty["pty.rs (PtyManager + vt100::Parser)"]
+    Git["git.rs (branch, status, diff, worktree)"]
+    Fs["fs.rs (repo tree + file/diff reader)"]
+    Quota["quota.rs (~/.claude & ~/.gemini 5h)"]
+    State["state.rs (~/.vex/state.json)"]
+    Cal["calendar.rs (~/.vex/agenda.json)"]
+    Notify["notify.rs (OS notifications)"]
   end
 
-  subgraph Backend["Backend (Rust — Tauri + Tokio + portable-pty)"]
-    Commands["commands.rs"]
-    PtyMgr["PtyManager (Arc<Mutex<HashMap<String, PtySession>>>)"]
-    Reader["Reader Thread (UTF-8 safe chunking)"]
-    Shell["Login Shell + Agent CLI (claude / gemini / aider / shell)"]
-    Commands --> PtyMgr
-    PtyMgr --> Shell
-    Shell --> Reader
-  end
-
-  XTerm -- "keystrokes / resize" --> CMD
-  CMD --> Commands
-  Reader -- "stdout/stderr stream" --> EVT
-  EVT --> XTerm
+  Term -- "keystrokes / resize" --> Pty
+  Pty -- "vt100::Screen framebuffer" --> Term
+  App --> Git
+  App --> Fs
+  App --> Quota
+  App --> State
+  App --> Cal
+  App --> Notify
 ```
 
-### Fluxo de Dados do Terminal
-1. **Registro de Listeners Antes do Spawn**: O `TerminalPane` registra `listen("pty-output-{id}")` e `listen("pty-exit-{id}")` *antes* de invocar `spawn_agent_session` para garantir que nenhum byte inicial do shell seja perdido.
-2. **PTY Nativo (`portable-pty`)**: O `PtyManager` abre um par master/slave com `TERM=xterm-256color` e `COLORTERM=truecolor`, inicia o shell de login (`$SHELL -l` no macOS/Linux ou `powershell.exe` no Windows) no diretório `cwd` alvo e, se configurado, injeta o comando inicial + prompt no `writer`.
-3. **Streaming UTF-8 Seguro**: Uma thread dedicada lê chunks de até 8 KiB do master PTY. A função `drain_valid_utf8` retém sequências multibyte incompletas na borda do buffer até o próximo `read()`, evitando caracteres corrompidos em saídas com ANSI/Unicode.
-4. **Sincronização de Viewport**: Um `ResizeObserver` com `requestAnimationFrame` aciona `FitAddon.fit()` e envia `resize_session(rows, cols)` ao backend.
+---
+
+## 2. Fluxo de Terminal & Inteligência de Stream
+
+1. **PTY + `vt100::Parser`**: O `PtyManager` abre um par master/slave via `portable-pty` (`TERM=xterm-256color`, `COLORTERM=truecolor`) e mantém um `vt100::Parser` com **5000 linhas de scrollback** por sessão.
+2. **Thread Leitora Dedicada**: Cada chunk lido alimenta diretamente `vt100::Parser::process(&bytes)` (atualizando o framebuffer e marcando `dirty = true`) e passa pelo parser ANSI-stripped (`strip_ansi`) para classificar:
+   - `Running` ↔ `WaitingInput` (prompts como `[y/N]`, `Allow?`, `Press Enter`) ↔ `Idle` (após 4s sem saída).
+   - `QuotaHitInfo` quando o CLI imprime avisos de rate-limit/reset.
+3. **Renderização GPU**: O `TerminalWidget` lê as células do `vt100::Screen` via `with_screen`, agrupa runs contíguos de mesma cor por linha e pinta via `egui::Painter`, garantindo 60+ FPS sem DOM/WebView.
+4. **Encerramento Limpo**: No `eframe::App::on_exit`, `PtyManager::kill_all()` encerra todas as sessões e persiste `VexState` e `scratchpad.md`.
 
 ---
 
-## 2. Ciclo de Vida de um Agente
+## 3. Persistência Local (`~/.vex/`)
 
-Cada card no grid representa uma `AgentSession` vinculada a um repositório e a uma sessão PTY isolada.
-
-```mermaid
-stateDiagram-v2
-  [*] --> Starting: spawnAgent() + invoke("spawn_agent_session")
-  Starting --> Running: PTY aberto + shell pronto
-  Starting --> Error: Falha ao abrir PTY ou cwd inválido
-  Running --> WaitingInput: Prompt de aprovação detectado no stdout (M3)
-  WaitingInput --> Running: Usuário aprova / envia input via xterm.js
-  Running --> Idle: Processo ocioso / aguardando próxima instrução (M3)
-  Idle --> Running: Novo comando ou broadcast (M4)
-  Running --> Exited: Processo filho encerra (pty-exit-{id})
-  Running --> Killed: Usuário clica em Kill (invoke("kill_session"))
-  WaitingInput --> Killed: Usuário encerra sessão
-  Idle --> Killed: Usuário encerra sessão
-  Exited --> [*]
-  Killed --> [*]
-  Error --> [*]
-```
-
-### Estados Atuais vs. Evolução
-- **MVP M1–M3 (Atual)**: `starting` → `running` ↔ `waiting_input` ↔ `idle` → `exited` | `error` (mais remoção imediata via `kill_session`). O parser em `pty.rs` remove sequências ANSI, detecta prompts interativos e emite `pty-status-{session_id}` + notificação nativa via `send_native_notification` quando um agente em segundo plano aguarda input.
+| Arquivo | Conteúdo |
+| :--- | :--- |
+| `~/.vex/state.json` | Repositórios, snippets, tarefas (`TaskItem`), budgets de quota, `terminal_font_size` e visibilidade dos painéis |
+| `~/.vex/scratchpad.md` | Bloco de notas Markdown com auto-save (1s) |
+| `~/.vex/agenda.json` | Eventos do mini-calendário |
 
 ---
 
-## 3. Estratégia de Isolamento via `git worktree` (Milestone 2)
+## 4. Atalhos Globais
 
-Rodar múltiplos agentes no mesmo diretório de trabalho causa conflitos de arquivos sujos, `git checkout` concorrentes e corrupção de índice. A estratégia do Vex para isolamento sem duplicar o `.git`:
-
-1. **Diretório Dedicado**: Cada agente isolado recebe um worktree em `<repo_root>/.vex/worktrees/<session_id_short>` associado a uma branch efêmera `vex/<agent-slug>-<short_id>`.
-2. **Exclusão no Git**: O Vex garante que `.vex/` esteja ignorado (via `.git/info/exclude` local, sem poluir o `.gitignore` versionado do projeto).
-3. **Execução Transparente**: O `cwd` passado para `spawn_agent_session` aponta para o path do worktree em vez da raiz principal do repositório.
-4. **Diff & Merge/Cleanup**:
-   - Inspecionar mudanças via `git status --porcelain` e `git diff` no worktree.
-   - Ao finalizar, o usuário pode fazer **merge/cherry-pick** da branch do agente para a branch base ou descartar com `git worktree remove --force` + `git branch -D`.
-
----
-
-## 4. Gerenciamento de Estado Persistente
-
-| Camada | Escopo | Mecanismo |
-| :--- | :--- | :--- |
-| **Repositórios & Preferências** | Lista de `Repository` (`id`, `name`, `path`, `branch`), `selectedRepoId`, `gridLayout` (`focus` \| `split` \| `grid`), `isSidebarOpen`, `snippets` | Zustand `persist` middleware em `localStorage` (`vex.store.v1`) |
-| **Sessões Ativas (Runtime)** | `agents` (inclui `worktreePath` e `worktreeBranch` opcionais), `focusedAgentId`, `maximizedAgentId` | Estado efêmero em memória (Zustand); PTYs são vinculados ao ciclo de vida do processo Tauri |
-
----
-
-## 5. Catálogo de Comandos IPC & Atalhos Globais
-
-### Comandos Tauri (`commands.rs`)
-- **PTY**: `spawn_agent_session`, `write_to_session`, `resize_session`, `kill_session`
-- **Git & File Explorer**: `get_git_branch`, `get_repo_tree`, `get_git_status`, `read_file_content`
-- **Git Worktree**: `create_git_worktree`, `remove_git_worktree`
-- **Telemetria & Notificações**: `get_provider_real_usage`, `send_native_notification`
-
-### Atalhos Globais (`useKeyboardShortcuts` + `xterm.js`)
-Os atalhos são interceptados via `term.attachCustomKeyEventHandler` para funcionarem mesmo com foco dentro do terminal:
-- `Cmd/Ctrl + N`: Abrir modal `+ Spawn Agent`
-- `Cmd/Ctrl + W`: Encerrar agente focado (com confirmação se rodando ou em worktree)
-- `Cmd/Ctrl + 1..9`: Focar terminal do Agente #1 a #9
-- `Cmd/Ctrl + Shift + M`: Maximizar / restaurar agente focado
-- `Cmd/Ctrl + B`: Mostrar/esconder Sidebar
-- `Cmd/Ctrl + K`: Abrir Global Command Bar & Snippets (ações, troca de workspace, broadcast por repo ou global)
-- `Cmd/Ctrl + /` (ou `?` fora de inputs): Abrir cola de atalhos
+- `Cmd/Ctrl + 1..9`: alternar diretamente para a tab do agente #1–#9
+- `Cmd/Ctrl + J`: pular para o próximo agente em `WaitingInput`
+- `Cmd/Ctrl + N`: abrir modal **Spawn Agent** (com presets e toggle de `git worktree`)
+- `Cmd/Ctrl + W`: fechar tab ativa
+- `Cmd/Ctrl + K`: abrir **Command Bar** (Snippets, Broadcast, Tabs, Files, Ações)
+- `Cmd/Ctrl + B`: mostrar/esconder sidebar esquerda
+- `Cmd/Ctrl + \`: mostrar/esconder painel direito
+- `Cmd/Ctrl + +` / `-` / `0`: zoom/reset da fonte do terminal
+- `Cmd/Ctrl + /`: abrir cola de atalhos

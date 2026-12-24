@@ -1,5 +1,6 @@
 mod app;
 mod left_panel;
+mod overlays;
 mod preview;
 mod right_panel;
 mod terminal_widget;

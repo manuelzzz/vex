@@ -1,6 +1,10 @@
 use crate::left_panel::{render_left_panel, LeftPanelAction, LeftPanelState};
+use crate::overlays::{
+    render_command_palette, render_shortcuts_modal, render_spawn_modal, CommandPaletteAction,
+    CommandPaletteState, SpawnModalAction, SpawnModalState,
+};
 use crate::preview::{is_markdown_path, PreviewMode};
-use crate::right_panel::{render_right_panel, RightPanelAction, RightPanelState};
+use crate::right_panel::{render_right_panel, RightPanelAction, RightPanelState, RightTab};
 use crate::terminal_widget::{render_terminal, TerminalViewState};
 use crate::theme;
 use eframe::egui::{self, Frame, Key};
@@ -10,7 +14,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 use vex_core::fs::{get_repo_tree, read_file_content, FileTreeNode};
 use vex_core::git::{
-    get_git_branch, get_git_diff_stats, get_git_status, list_git_worktrees,
+    create_git_worktree, get_git_branch, get_git_diff_stats, get_git_status, list_git_worktrees,
     merge_worktree_branch, remove_git_worktree, GitDiffStats, WorktreeInfo,
 };
 use vex_core::notify::send_native_notification;
@@ -43,6 +47,11 @@ pub struct VexApp {
     view_states: HashMap<String, TerminalViewState>,
     left_panel: LeftPanelState,
     right_panel: RightPanelState,
+    show_command_palette: bool,
+    command_palette: CommandPaletteState,
+    show_spawn_modal: bool,
+    spawn_modal: SpawnModalState,
+    show_shortcuts_modal: bool,
     quota_rx: Option<mpsc::Receiver<Vec<RealProviderWindow>>>,
     last_quota_poll: Instant,
     repo_rx: Option<mpsc::Receiver<RepoSnapshot>>,
@@ -65,6 +74,11 @@ impl VexApp {
             view_states: HashMap::new(),
             left_panel: LeftPanelState::default(),
             right_panel: RightPanelState::new(),
+            show_command_palette: false,
+            command_palette: CommandPaletteState::default(),
+            show_spawn_modal: false,
+            spawn_modal: SpawnModalState::default(),
+            show_shortcuts_modal: false,
             quota_rx: None,
             last_quota_poll: Instant::now() - Duration::from_secs(30),
             repo_rx: None,
@@ -265,12 +279,18 @@ impl VexApp {
     fn handle_global_shortcuts(&mut self, ctx: &egui::Context) {
         let mut toggle_left = false;
         let mut toggle_right = false;
+        let mut toggle_palette = false;
+        let mut open_spawn = false;
+        let mut toggle_shortcuts = false;
+        let mut close_overlays = false;
         let mut jump_blocked = false;
-        let mut spawn_new = false;
         let mut close_active = false;
         let mut select_index: Option<usize> = None;
 
         ctx.input(|i| {
+            if i.key_pressed(Key::Escape) && !i.modifiers.command && !i.modifiers.ctrl {
+                close_overlays = true;
+            }
             let cmd = i.modifiers.command;
             if !cmd || i.modifiers.alt {
                 return;
@@ -287,10 +307,14 @@ impl VexApp {
                 toggle_left = true;
             } else if i.key_pressed(Key::Backslash) {
                 toggle_right = true;
+            } else if i.key_pressed(Key::K) {
+                toggle_palette = true;
+            } else if i.key_pressed(Key::N) {
+                open_spawn = true;
+            } else if i.key_pressed(Key::Slash) {
+                toggle_shortcuts = true;
             } else if i.key_pressed(Key::J) {
                 jump_blocked = true;
-            } else if i.key_pressed(Key::N) {
-                spawn_new = true;
             } else if i.key_pressed(Key::W) {
                 close_active = true;
             } else {
@@ -314,17 +338,35 @@ impl VexApp {
             }
         });
 
+        if close_overlays
+            && (self.show_command_palette || self.show_spawn_modal || self.show_shortcuts_modal)
+        {
+            self.show_command_palette = false;
+            self.show_spawn_modal = false;
+            self.show_shortcuts_modal = false;
+        }
         if toggle_left {
             self.state.left_panel_open = !self.state.left_panel_open;
         }
         if toggle_right {
             self.state.right_panel_open = !self.state.right_panel_open;
         }
+        if toggle_palette {
+            self.show_command_palette = !self.show_command_palette;
+            if self.show_command_palette {
+                self.command_palette.query.clear();
+                self.show_spawn_modal = false;
+                self.show_shortcuts_modal = false;
+            }
+        }
+        if open_spawn {
+            self.open_spawn_modal();
+        }
+        if toggle_shortcuts {
+            self.show_shortcuts_modal = !self.show_shortcuts_modal;
+        }
         if jump_blocked {
             self.jump_next_blocked();
-        }
-        if spawn_new {
-            self.spawn_tab("zsh", "", "shell", None);
         }
         if close_active {
             if let Some(sid) = self.active_tab_id.clone() {
@@ -334,6 +376,38 @@ impl VexApp {
         if let Some(idx) = select_index {
             if let Some(tab) = self.tabs.get(idx) {
                 self.active_tab_id = Some(tab.session_id.clone());
+            }
+        }
+    }
+
+    fn open_spawn_modal(&mut self) {
+        self.spawn_modal.cwd = self.active_cwd();
+        self.spawn_modal.title = format!("Agent #{}", self.tabs.len() + 1);
+        self.spawn_modal.error = None;
+        self.show_spawn_modal = true;
+        self.show_command_palette = false;
+        self.show_shortcuts_modal = false;
+    }
+
+    fn open_file_in_right_panel(&mut self, cwd: &str, rel_path: &str) {
+        self.state.right_panel_open = true;
+        self.right_panel.active_tab = RightTab::Files;
+        match read_file_content(cwd, rel_path) {
+            Ok(data) => {
+                if self.right_panel.preview_mode != PreviewMode::Diff {
+                    self.right_panel.preview_mode = if is_markdown_path(rel_path) {
+                        PreviewMode::Rendered
+                    } else if !data.diff.trim().is_empty() {
+                        PreviewMode::Diff
+                    } else {
+                        PreviewMode::Raw
+                    };
+                }
+                self.right_panel.selected_file = Some(rel_path.to_string());
+                self.right_panel.preview_data = Some(data);
+            }
+            Err(err) => {
+                self.right_panel.status_message = Some(err);
             }
         }
     }
@@ -388,24 +462,7 @@ impl eframe::App for VexApp {
                     self.trigger_repo_refresh(&current_cwd);
                 }
                 RightPanelAction::OpenFile(rel_path) => {
-                    match read_file_content(&current_cwd, &rel_path) {
-                        Ok(data) => {
-                            if self.right_panel.preview_mode != PreviewMode::Diff {
-                                self.right_panel.preview_mode = if is_markdown_path(&rel_path) {
-                                    PreviewMode::Rendered
-                                } else if !data.diff.trim().is_empty() {
-                                    PreviewMode::Diff
-                                } else {
-                                    PreviewMode::Raw
-                                };
-                            }
-                            self.right_panel.selected_file = Some(rel_path);
-                            self.right_panel.preview_data = Some(data);
-                        }
-                        Err(err) => {
-                            self.right_panel.status_message = Some(err);
-                        }
-                    }
+                    self.open_file_in_right_panel(&current_cwd, &rel_path);
                 }
                 RightPanelAction::SpawnFromTask { title, prompt } => {
                     self.spawn_tab(&title, "claude", "claude", Some(&current_cwd));
@@ -458,11 +515,14 @@ impl eframe::App for VexApp {
             }
         }
 
+        let any_modal_open =
+            self.show_command_palette || self.show_spawn_modal || self.show_shortcuts_modal;
+
         let active_id = self
             .active_tab_id
             .clone()
             .or_else(|| self.tabs.first().map(|t| t.session_id.clone()));
-        let accept_keyboard = !ctx.wants_keyboard_input();
+        let accept_keyboard = !ctx.wants_keyboard_input() && !any_modal_open;
 
         egui::CentralPanel::default()
             .frame(Frame::new().fill(theme::BG_TERMINAL).inner_margin(0.0))
@@ -483,6 +543,109 @@ impl eframe::App for VexApp {
                     });
                 }
             });
+
+        if self.show_command_palette {
+            let act = render_command_palette(
+                ctx,
+                &self.state,
+                &self.tabs,
+                &self.right_panel.repo_tree,
+                &mut self.command_palette,
+                &mut self.show_command_palette,
+            );
+            match act {
+                CommandPaletteAction::None => {}
+                CommandPaletteAction::InjectPrompt {
+                    prompt,
+                    broadcast_all,
+                } => {
+                    let payload = format!("{prompt}\r");
+                    if broadcast_all {
+                        for tab in &self.tabs {
+                            let _ = self.pty.write(&tab.session_id, payload.as_bytes());
+                        }
+                    } else if let Some(ref sid) = active_id {
+                        let _ = self.pty.write(sid, payload.as_bytes());
+                    }
+                    self.show_command_palette = false;
+                }
+                CommandPaletteAction::SelectTab(sid) => {
+                    self.active_tab_id = Some(sid);
+                    self.show_command_palette = false;
+                }
+                CommandPaletteAction::OpenFile(rel_path) => {
+                    self.open_file_in_right_panel(&current_cwd, &rel_path);
+                    self.show_command_palette = false;
+                }
+                CommandPaletteAction::OpenSpawnModal => {
+                    self.open_spawn_modal();
+                }
+                CommandPaletteAction::ToggleLeft => {
+                    self.state.left_panel_open = !self.state.left_panel_open;
+                    self.show_command_palette = false;
+                }
+                CommandPaletteAction::ToggleRight => {
+                    self.state.right_panel_open = !self.state.right_panel_open;
+                    self.show_command_palette = false;
+                }
+                CommandPaletteAction::JumpNextBlocked => {
+                    self.jump_next_blocked();
+                    self.show_command_palette = false;
+                }
+                CommandPaletteAction::ToggleShortcuts => {
+                    self.show_command_palette = false;
+                    self.show_shortcuts_modal = true;
+                }
+            }
+        }
+
+        if self.show_spawn_modal {
+            let act = render_spawn_modal(
+                ctx,
+                &self.state,
+                &mut self.spawn_modal,
+                &mut self.show_spawn_modal,
+            );
+            if let SpawnModalAction::Spawn {
+                title,
+                cwd,
+                cmd,
+                provider,
+                initial_prompt,
+                isolate_worktree,
+            } = act
+            {
+                let target_cwd = if isolate_worktree {
+                    let temp_id = Uuid::new_v4().to_string();
+                    match create_git_worktree(&cwd, &temp_id, &title) {
+                        Ok(wt) => Some(wt.worktree_path),
+                        Err(err) => {
+                            self.spawn_modal.error = Some(err);
+                            None
+                        }
+                    }
+                } else {
+                    Some(cwd.clone())
+                };
+
+                if let Some(resolved_cwd) = target_cwd {
+                    self.spawn_tab(&title, &cmd, &provider, Some(&resolved_cwd));
+                    if !initial_prompt.is_empty() {
+                        if let Some(sid) = self.active_tab_id.clone() {
+                            let delay = if cmd.is_empty() { 250 } else { 700 };
+                            let line = format!("{initial_prompt}\r");
+                            std::thread::sleep(Duration::from_millis(delay.min(50)));
+                            let _ = self.pty.write(&sid, line.as_bytes());
+                        }
+                    }
+                    self.show_spawn_modal = false;
+                }
+            }
+        }
+
+        if self.show_shortcuts_modal {
+            render_shortcuts_modal(ctx, &mut self.show_shortcuts_modal);
+        }
 
         let is_dirty = active_id
             .as_deref()
